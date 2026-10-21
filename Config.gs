@@ -7,11 +7,15 @@ var DD_COUNTRY = 'PL';
 var DD_DEFAULT_EUR_PLN = 4.25;
 
 /**
- * Kolumna GMV z order_descriptors (PLN): GMV "effective", czyli kwota faktycznie zapłacona
- * przez klienta (po rabatach). Z niej liczy się też AOV.
- * order_total_purchase_local = wartość koszyka PRZED rabatami (pokazywana osobno jako "Basket value").
+ * GMV = GMVALU_local_currency z P&L (financial_reports_pnl__kpis_order_level), ta sama liczba
+ * co "Sprzedaż" w Manager Portalu i w Lookerze pnl_order_level (sprawdzone: SAID 128045, 09.2026,
+ * 15 447,18 zł). Z niej liczy się AOV.
+ * Obok pokazujemy:
+ *  - "Paid by customers" = order_total_effective_purchase_local (po wszystkich rabatach),
+ *  - "Basket value" = order_total_purchase_local (przed rabatami).
  */
-var DD_GMV_COLUMN = 'order_total_effective_purchase_local';
+var DD_GMV_TABLE = 'financial_reports_pnl__kpis_order_level';
+var DD_GMV_COLUMN = 'order_total_effective_purchase_local'; // "Paid by customers"
 
 /**
  * Źródła danych. reliableFrom = pierwszy dzień, od którego ufamy danym.

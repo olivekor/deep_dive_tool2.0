@@ -39,6 +39,19 @@ function dateFilter_(expr) {
 }
 
 /**
+ * GMV z P&L per zamówienie (GMVALU = Manager Portal). Doklejany LEFT JOINem po order_id.
+ */
+function gmvCte_() {
+  return "gmv_pnl AS (\n" +
+    "  SELECT CAST(order_id AS STRING) AS order_id, SUM(GMVALU_local_currency) AS gmv\n" +
+    "  FROM `" + DD_DATASET + "." + DD_GMV_TABLE + "`\n" +
+    "  WHERE DATE(p_creation_date) BETWEEN DATE_SUB(LEAST(@cur_from, @cmp_from), INTERVAL 7 DAY)\n" +
+    "    AND DATE_ADD(GREATEST(@cur_to, @cmp_to), INTERVAL 1 DAY)\n" +
+    "  GROUP BY 1\n" +
+    ")";
+}
+
+/**
  * Filtr partycji order_descriptors (p_creation_date = dzień utworzenia zamówienia).
  * 7 dni zapasu wstecz na zamówienia zaplanowane z wyprzedzeniem, 1 dzień w przód na strefę czasową.
  */
@@ -74,14 +87,15 @@ function ordersQuery_() {
     "    first_order_in_store_name_date, first_order_in_glovo_app_date\n" +
     "  FROM `" + DD_DATASET + ".first_order_levels__first_order_levels`\n" +
     "  WHERE " + dateFilter_('p_order_activated_local_at_date') + "\n" +
-    "),\n" +
+    "),\n" + gmvCte_() + ",\n" +
     "daily AS (\n" +
     "  SELECT\n" +
     "    DATE(o.order_activated_local_at) AS d,\n" +
     "    " + tierCase_('o.order_city_code') + " AS tier,\n" +
     "    COUNTIF(o.order_final_status = 'DeliveredStatus') AS orders,\n" +
     "    COUNTIF(o.order_final_status != 'DeliveredStatus') AS not_delivered_orders,\n" +
-    "    SUM(IF(o.order_final_status = 'DeliveredStatus', o." + DD_GMV_COLUMN + ", 0)) AS gmv_pln,\n" +
+    "    SUM(IF(o.order_final_status = 'DeliveredStatus', gmv_pnl.gmv, 0)) AS gmv_pln,\n" +
+    "    SUM(IF(o.order_final_status = 'DeliveredStatus', o." + DD_GMV_COLUMN + ", 0)) AS paid_pln,\n" +
     "    SUM(IF(o.order_final_status = 'DeliveredStatus', o.order_total_purchase_local, 0)) AS basket_pln,\n" +
     "    COUNT(DISTINCT IF(o.order_final_status = 'DeliveredStatus'\n" +
     "      AND SAFE_CAST(fol.first_order_in_store_name_date AS DATE) = fol.p_order_activated_local_at_date, fol.customer_id, NULL)) AS nc_store,\n" +
@@ -90,6 +104,7 @@ function ordersQuery_() {
     "    COUNT(DISTINCT IF(o.order_final_status = 'DeliveredStatus' AND fol.customer_is_prime, o.order_id, NULL)) AS prime_orders\n" +
     "  FROM " + tbl_('orders') + " o\n" +
     "  LEFT JOIN fol ON o.order_id = fol.order_id_str\n" +
+    "  LEFT JOIN gmv_pnl ON gmv_pnl.order_id = CAST(o.order_id AS STRING)\n" +
     "  WHERE o.order_country_code = @country\n" +
     "    AND o.order_vertical = 'Food'\n" +
     "    AND " + ordersPartitionFilter_('o') + "\n" +
@@ -234,17 +249,19 @@ function branchOrdersQuery_() {
     "  SELECT order_id_str, customer_id, p_order_activated_local_at_date, first_order_in_store_name_date\n" +
     "  FROM `" + DD_DATASET + ".first_order_levels__first_order_levels`\n" +
     "  WHERE " + dateFilter_('p_order_activated_local_at_date') + "\n" +
-    ")\n" +
+    "),\n" + gmvCte_() + "\n" +
     "SELECT p.period, CAST(o.store_address_id AS STRING) AS address_id,\n" +
     "  ANY_VALUE(o.order_city_name) AS city, ANY_VALUE(o.order_city_code) AS city_code,\n" +
     "  COUNTIF(o.order_final_status = 'DeliveredStatus') AS orders,\n" +
-    "  SUM(IF(o.order_final_status = 'DeliveredStatus', o." + DD_GMV_COLUMN + ", 0)) AS gmv_pln,\n" +
+    "  SUM(IF(o.order_final_status = 'DeliveredStatus', gmv_pnl.gmv, 0)) AS gmv_pln,\n" +
+    "  SUM(IF(o.order_final_status = 'DeliveredStatus', o." + DD_GMV_COLUMN + ", 0)) AS paid_pln,\n" +
     "  SUM(IF(o.order_final_status = 'DeliveredStatus', o.order_total_purchase_local, 0)) AS basket_pln,\n" +
     "  COUNT(DISTINCT IF(o.order_final_status = 'DeliveredStatus'\n" +
     "    AND SAFE_CAST(fol.first_order_in_store_name_date AS DATE) = fol.p_order_activated_local_at_date, fol.customer_id, NULL)) AS nc_store\n" +
     "FROM " + tbl_('orders') + " o\n" +
     "JOIN periods p ON DATE(o.order_activated_local_at) BETWEEN p.date_from AND p.date_to\n" +
     "LEFT JOIN fol ON o.order_id = fol.order_id_str\n" +
+    "LEFT JOIN gmv_pnl ON gmv_pnl.order_id = CAST(o.order_id AS STRING)\n" +
     "WHERE o.order_country_code = @country\n" +
     "  AND o.order_vertical = 'Food'\n" +
     "  AND " + ordersPartitionFilter_('o') + "\n" +

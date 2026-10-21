@@ -276,8 +276,9 @@ function esc(s) { return String(s === null || s === undefined ? '' : s).replace(
    ========================================================= */
 var M = {
   orders:        { label: 'Orders (delivered)', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.orders; } },
-  gmv:           { label: 'GMV (effective)', src: ['orders'], fmt: 'pln', hint: 'Paid by customers, after discounts (order_total_effective_purchase_local)', f: function(t) { return t.orders.gmv_pln; } },
-  aov:           { label: 'AOV (effective)', src: ['orders'], fmt: 'pln2', f: function(t) { return div(t.orders.gmv_pln, t.orders.orders); } },
+  gmv:           { label: 'GMV', src: ['orders'], fmt: 'pln', hint: 'GMVALU from P&L: the same number as "Sprzedaż" in Manager Portal', f: function(t) { return t.orders.gmv_pln; } },
+  paid:          { label: 'Paid by customers', src: ['orders'], fmt: 'pln', hint: 'After all discounts (order_total_effective_purchase_local)', f: function(t) { return t.orders.paid_pln; } },
+  aov:           { label: 'AOV', src: ['orders'], fmt: 'pln2', f: function(t) { return div(t.orders.gmv_pln, t.orders.orders); } },
   basket:        { label: 'Basket value (before discounts)', src: ['orders'], fmt: 'pln', hint: 'order_total_purchase_local', f: function(t) { return t.orders.basket_pln; } },
   ncStore:       { label: 'New customers (brand)', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_store; } },
   ncGlovo:       { label: 'New to Glovo', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_glovo; } },
@@ -330,7 +331,7 @@ var M = {
 };
 
 var TAB_METRICS = {
-  overview: ['orders', 'gmv', 'aov', 'basket', 'ncStore', 'ncGlovo', 'promoShare', 'primeShare', 'adPartner', 'roas', 'fCvr', 'cdt'],
+  overview: ['orders', 'gmv', 'aov', 'paid', 'basket', 'ncStore', 'ncGlovo', 'promoShare', 'primeShare', 'adPartner', 'roas', 'fCvr', 'cdt'],
   promo:    ['promoOrders', 'nonPromoOrders', 'promoShare', 'promoGmv', 'nonPromoGmv', 'promoGmvShare', 'aovPromo', 'aovNonPromo',
              'discounts', 'discPartner', 'discGlovo', 'partnerShare', 'costPerPromo', 'primeOrders', 'primeShare'],
   ads:      ['adImpr', 'adClicks', 'adCtr', 'adOrders', 'adCvr', 'adGmv', 'adSpend', 'adPartner', 'adCredits', 'adCofin', 'roas', 'adNc', 'adReact'],
@@ -833,7 +834,7 @@ function renderTiers(body) {
 }
 
 /* ---------- miasta i oddziały ---------- */
-var PLACE_METRICS = ['orders', 'gmv', 'aov', 'ncStore', 'promoShare', 'discPartner', 'cdt', 'cdtp'];
+var PLACE_METRICS = ['orders', 'gmv', 'aov', 'paid', 'ncStore', 'promoShare', 'discPartner', 'cdt', 'cdtp'];
 
 function branchT(b) { b = b || {}; return { orders: b, promo: b, ops: b, ads: {}, funnel: {} }; }
 
@@ -1052,7 +1053,7 @@ function exportExcel() {
     var sec = APP.data.sections[s];
     ((sec.data && sec.data.daily.current) || []).forEach(function(d) { daily[d.d] = daily[d.d] || { d: d.d }; daily[d.d][s] = d; });
   });
-  var dk = [['orders', 'orders', 'Orders'], ['orders', 'gmv_pln', 'GMV'], ['orders', 'basket_pln', 'Basket value'], ['orders', 'nc_store', 'New customers'],
+  var dk = [['orders', 'orders', 'Orders'], ['orders', 'gmv_pln', 'GMV'], ['orders', 'paid_pln', 'Paid by customers'], ['orders', 'basket_pln', 'Basket value'], ['orders', 'nc_store', 'New customers'],
     ['promo', 'promo_orders', 'Promo orders'], ['promo', 'discounts_pln', 'Promo discounts'], ['ads', 'spend_pln', 'Ad spend'],
     ['ads', 'partner_cost_pln', 'Partner ad investment'], ['ads', 'ad_gmv_pln', 'Ad GMV'], ['funnel', 'store_visits', 'Store visits'], ['funnel', 'orders_created', 'Orders created (Perseus)']];
   add('Daily', [['Date'].concat(dk.map(function(x) { return x[2]; }))].concat(Object.keys(daily).sort().map(function(d) {
@@ -1324,7 +1325,7 @@ var MOCK = (function() {
       return data;
     };
     var sections = {
-      orders: gen('orders', function(w) { var o = 380 * w; return { orders: o, not_delivered_orders: o * .03, gmv_pln: o * 74, basket_pln: o * 81, nc_store: o * .14, nc_glovo: o * .03, prime_orders: o * .26 }; }),
+      orders: gen('orders', function(w) { var o = 380 * w; return { orders: o, not_delivered_orders: o * .03, gmv_pln: o * 78, paid_pln: o * 74, basket_pln: o * 81, nc_store: o * .14, nc_glovo: o * .03, prime_orders: o * .26 }; }),
       promo: gen('promo', function(w) { var o = 380 * w; return { total_orders: o, promo_orders: o * .27, non_promo_orders: o * .73, gmv_promo_eur: o * .27 * 16, gmv_non_promo_eur: o * .73 * 18.5, discounts_eur: o * .27 * 3.4, discounts_partner_eur: o * .27 * 3.3, discounts_glovo_eur: o * .27 * .1, dh_gmv_eur: o * 19 }; }),
       ads: gen('ads', function(w) { var i = 21000 * w; return { impressions: i, clicks: i * .034, ad_orders: i * .0076, ad_gmv_eur: i * .0076 * 18, spend_eur: i * .0088, credits_eur: i * .0013, partner_cost_eur: i * .0075, new_customers: i * .002, reactivated_customers: i * .0011 }; }),
       funnel: gen('funnel', function(w) { var i = 56000 * w; return { impressions: i, store_visits: i * .042, add_to_cart: i * .022, checkouts: i * .02, orders_created: i * .0079 }; }),
@@ -1348,7 +1349,7 @@ var MOCK = (function() {
       cities.forEach(function(c, ci) {
         for (var b = 0; b < 3 - (ci > 4 ? 2 : 0); b++) {
           var o = (4000 / (ci + 1)) * (p === 'current' ? 1.1 + rnd(ci * 3 + b) * .3 - .15 : 1);
-          branches[p].push({ address_id: String(100000 + ci * 10 + b), city: c[0], city_code: c[1], orders: o, gmv_pln: o * 74, basket_pln: o * 81, nc_store: o * .2,
+          branches[p].push({ address_id: String(100000 + ci * 10 + b), city: c[0], city_code: c[1], orders: o, gmv_pln: o * 78, paid_pln: o * 74, basket_pln: o * 81, nc_store: o * .2,
             promo_orders: o * .4, non_promo_orders: o * .6, discounts_pln: o * 3, discounts_partner_pln: o * 2.8,
             all_orders: o * 1.03, delivered_orders: o, cancelled_by_partner: o * .006, wmi_orders: o * .02, cdt_sum: o * (30 + ci), cdt_n: o, prep_sum: o * 18, prep_n: o });
         }

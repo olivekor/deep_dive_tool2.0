@@ -73,7 +73,7 @@ function getDeepDive(req) {
   var values = req.values.map(function(v) { return String(v).trim(); }).filter(String);
 
   var cache = CacheService.getScriptCache();
-  var cacheKey = 'dd3_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(
+  var cacheKey = 'dd4_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(
     Utilities.DigestAlgorithm.MD5,
     JSON.stringify([req.filterMode, values, req.curFrom, req.curTo, req.cmpFrom, req.cmpTo])));
   if (!req.forceRefresh) {

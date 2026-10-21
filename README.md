@@ -10,7 +10,7 @@ Pick a partner (name, Store ID or Store Address ID), a current period and a comp
 
 | Tab | Source table | Metrics |
 |---|---|---|
-| Overview | all | orders, GMV (effective), AOV (effective), basket value, new customers, % promo, % Prime, partner ad investment, ROAS, CVR, delivery time |
+| Overview | all | orders, GMV (= Manager Portal), AOV, paid by customers, basket value, new customers, % promo, % Prime, partner ad investment, ROAS, CVR, delivery time |
 | Promo & Prime | `promos_okr__promos_okr_tracker_v2`, `order_descriptors_v3` | promo / non-promo orders and GMV, discounts (partner / Glovo), cost per promo order, Prime |
 | Ads | `ads_campaign_performance__partner_daily_metrics` | impressions, clicks, CTR, ad orders, CVR, ad GMV, spend, credits, partner investment, ROAS, new / reactivated customers |
 | Funnel | `perseus_store_metrics__store_address_metrics` | impressions → visits → cart → checkout → order |
@@ -50,9 +50,11 @@ the comparison period. "Sales / day on sale" compares LTOs with always-on produc
 - **EUR vs PLN.** The ads and promo tables only store EUR, and the old sheet showed those amounts as
   if they were PLN. The app converts them at the **daily** EUR→PLN rate taken from orders
   (`order_total_purchase_local / order_total_purchase_eur`). The rate in Settings is only a fallback.
-- **GMV = effective.** GMV and AOV use `order_total_effective_purchase_local`, the amount customers
-  actually paid after discounts. The basket value before discounts (`order_total_purchase_local`) is shown
-  separately. The column is set in `DD_GMV_COLUMN` (`Config.gs`).
+- **GMV = Manager Portal.** GMV and AOV use `GMVALU_local_currency` from the P&L table
+  `financial_reports_pnl__kpis_order_level`, joined by `order_id`. This is the same number partners see as
+  "Sprzedaż" in Manager Portal and the same as the `pnl_order_level` Looker (checked on SAID 128045,
+  09.2026: 15 447,18 zł). Shown alongside: **Paid by customers** (`order_total_effective_purchase_local`,
+  after all discounts) and **Basket value** (`order_total_purchase_local`, before discounts).
 - **Local dates.** Orders are assigned to days by `order_activated_local_at`, like in Looker, not by UTC.
 - **Fixed periods.** In the old sheet the YoY column was empty whenever Comparison = LY. Promo data
   was also lost on the join, because it was joined on 5 keys at once.
