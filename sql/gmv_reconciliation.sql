@@ -40,15 +40,15 @@ SELECT
   ROUND(SUM(IF(local_in, order_total_effective_purchase_local, 0)), 2) AS effective_all_statuses,
   ROUND(SUM(IF(local_in, order_total_purchase_local, 0)), 2) AS basket_all_statuses,
   -- wartość produktów z tabeli menu
-  ANY_VALUE((SELECT products_value FROM bp)) AS bought_products_value,
-  ANY_VALUE((SELECT orders FROM bp)) AS bought_products_orders
+  ANY_VALUE(bp.products_value) AS bought_products_value,
+  ANY_VALUE(bp.orders) AS bought_products_orders
 FROM (
   SELECT *,
     order_final_status = 'DeliveredStatus' AS final_ok,
     DATE(order_activated_local_at) BETWEEN date_from AND date_to AS local_in,
     DATE(order_activated_at) BETWEEN date_from AND date_to AS utc_in
   FROM o
-);
+) CROSS JOIN bp;
 
 -- 2) Rozbicie po statusie (czy portal liczy też inne statusy niż DeliveredStatus?)
 SELECT order_final_status, COUNT(*) AS orders,
