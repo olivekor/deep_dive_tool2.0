@@ -9,6 +9,15 @@ function doGet() {
 }
 
 /**
+ * Uruchom raz z edytora, jeśli pojawia się błąd "You do not have permission to call
+ * bigquery.jobs.insert": wymusza ponowne okno zgody na wszystkie uprawnienia.
+ */
+function authorize() {
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  Logger.log('OK, all scopes granted.');
+}
+
+/**
  * Dane startowe dla UI: lista partnerów, konfiguracja źródeł, kurs, tryb admina.
  */
 function getAppInit() {
