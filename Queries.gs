@@ -65,7 +65,8 @@ function ordersQuery_() {
     "    " + tierCase_('o.order_city_code') + " AS tier,\n" +
     "    COUNTIF(o.order_final_status = 'DeliveredStatus') AS orders,\n" +
     "    COUNTIF(o.order_final_status != 'DeliveredStatus') AS not_delivered_orders,\n" +
-    "    SUM(IF(o.order_final_status = 'DeliveredStatus', o.order_total_purchase_local, 0)) AS gmv_pln,\n" +
+    "    SUM(IF(o.order_final_status = 'DeliveredStatus', o." + DD_GMV_COLUMN + ", 0)) AS gmv_pln,\n" +
+    "    SUM(IF(o.order_final_status = 'DeliveredStatus', o.order_total_purchase_local, 0)) AS basket_pln,\n" +
     "    COUNT(DISTINCT IF(o.order_final_status = 'DeliveredStatus'\n" +
     "      AND SAFE_CAST(fol.first_order_in_store_name_date AS DATE) = fol.p_order_activated_local_at_date, fol.customer_id, NULL)) AS nc_store,\n" +
     "    COUNT(DISTINCT IF(o.order_final_status = 'DeliveredStatus'\n" +

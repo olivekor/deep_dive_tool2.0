@@ -269,6 +269,7 @@ var M = {
   orders:        { label: 'Orders (delivered)', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.orders; } },
   gmv:           { label: 'GMV', src: ['orders'], fmt: 'pln', f: function(t) { return t.orders.gmv_pln; } },
   aov:           { label: 'AOV', src: ['orders'], fmt: 'pln2', f: function(t) { return div(t.orders.gmv_pln, t.orders.orders); } },
+  basket:        { label: 'Basket value (before discounts)', src: ['orders'], fmt: 'pln', hint: 'order_total_purchase_local', f: function(t) { return t.orders.basket_pln; } },
   gmvNet:        { label: 'GMV net of promo', src: ['orders', 'promo'], fmt: 'pln', hint: 'GMV − Promotool discounts', f: function(t) { return t.orders.gmv_pln - (t.promo.discounts_pln || 0); } },
   ncStore:       { label: 'New customers (brand)', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_store; } },
   ncGlovo:       { label: 'New to Glovo', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_glovo; } },

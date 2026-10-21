@@ -7,6 +7,14 @@ var DD_COUNTRY = 'PL';
 var DD_DEFAULT_EUR_PLN = 4.25;
 
 /**
+ * Kolumna GMV z order_descriptors (PLN). Biznes chce GMV "effective", czyli kwotę faktycznie
+ * zapłaconą przez klienta (po rabatach). Gdy potwierdzimy nazwę kolumny (Data Health →
+ * Table schemas → order_descriptors__order_descriptors_v3), wpisz ją tutaj.
+ * order_total_purchase_local = wartość koszyka PRZED rabatami.
+ */
+var DD_GMV_COLUMN = 'order_total_purchase_local';
+
+/**
  * Źródła danych. reliableFrom = pierwszy dzień, od którego ufamy danym.
  * Stare tabele z Delty mają śmieci w 2025, więc domyślnie startujemy od 2026-01-01.
  * Promos OKR jest OK historycznie (reliableFrom = null).
