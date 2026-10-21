@@ -8,168 +8,213 @@
 
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
   <style>
     :root {
-      --yellow: #F2CC38;
+      --yellow: #FFC244;
+      --yellow-soft: #FFF3D6;
       --green: #00A082;
-      --ink: #111827;
-      --muted: #6b7280;
-      --up: #059669;
-      --down: #dc2626;
-      --cmp: #9ca3af;
+      --green-soft: #E3F5F0;
+      --ink: #1D1D1B;
+      --muted: #77756F;
+      --line: #ECE8DF;
+      --canvas: #F7F5F0;
+      --up: #00A082;
+      --down: #E5484D;
+      --cmp: #B8B4AA;
     }
-    body {
-      font-family: 'Poppins', sans-serif;
-      background: radial-gradient(circle at top left, #12382b 0%, #08251c 45%, #041812 100%);
-      color: var(--ink);
+    * { -webkit-font-smoothing: antialiased; }
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background: var(--canvas); color: var(--ink); }
+
+    /* layout */
+    .app { display: flex; min-height: 100vh; }
+    .sidebar { width: 236px; flex-shrink: 0; background: #fff; border-right: 1px solid var(--line); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; }
+    .main { flex: 1; min-width: 0; }
+    .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; font-size: .84rem; font-weight: 600; color: var(--muted); white-space: nowrap; transition: background .15s, color .15s; }
+    .nav-item:hover { background: var(--canvas); color: var(--ink); }
+    .nav-item.active { background: var(--yellow); color: var(--ink); }
+    .nav-item svg { width: 18px; height: 18px; flex-shrink: 0; }
+    @media (max-width: 1023px) {
+      .app { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--line); }
+      .sidebar nav { display: flex; overflow-x: auto; gap: 4px; padding-bottom: 10px; }
+      .sidebar .side-foot { display: none; }
     }
+
+    /* surfaces */
+    .glovo-card { background: #fff; border-radius: 20px; border: 1px solid var(--line); }
     .glovo-yellow { background-color: var(--yellow); }
-    .glovo-card {
-      background: #fff;
-      border-radius: 18px;
-      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
-      border: 1px solid rgba(15, 23, 42, 0.06);
-    }
-    .kpi { border-radius: 14px; border: 1px solid #eef0f3; background: #fff; padding: 14px 16px; }
-    .kpi.unavailable { background: repeating-linear-gradient(45deg, #f9fafb, #f9fafb 8px, #f3f4f6 8px, #f3f4f6 16px); }
-    .kpi .value { font-size: 1.45rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
-    .kpi .cmp { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .delta-up { color: var(--up); }
-    .delta-down { color: var(--down); }
-    .chip { font-size: .62rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: .04em; }
-    .chip-warn { background: #fef3c7; color: #92400e; }
-    .chip-off { background: #e5e7eb; color: #4b5563; }
-    .chip-err { background: #fee2e2; color: #991b1b; }
-    .tab-btn { padding: 10px 18px; color: var(--muted); white-space: nowrap; }
-    .tab-btn.active { background: #fff; color: #000; border-top: 2px solid #eab308; border-radius: 8px 8px 0 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+    .topbar { position: sticky; top: 0; z-index: 30; background: rgba(247, 245, 240, .88); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+    .field { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: .82rem; outline: none; transition: border-color .15s, box-shadow .15s; }
+    .field:focus { border-color: var(--yellow); box-shadow: 0 0 0 3px var(--yellow-soft); }
+    .seg { display: inline-flex; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+    .seg button { font-size: .72rem; font-weight: 700; padding: 6px 10px; border-radius: 9px; color: var(--muted); }
+    .seg button.on { background: var(--ink); color: #fff; }
+    .btn-primary { background: var(--yellow); color: var(--ink); font-weight: 800; font-size: .8rem; border-radius: 12px; padding: 10px 18px; transition: transform .1s, filter .15s; }
+    .btn-primary:hover { filter: brightness(.96); }
+    .btn-primary:active { transform: scale(.98); }
+    .btn-ghost { font-size: .72rem; font-weight: 700; color: var(--muted); padding: 8px 10px; border-radius: 10px; }
+    .btn-ghost:hover { background: #fff; color: var(--ink); }
+    .preset { font-size: .7rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--muted); }
+    .preset:hover { border-color: var(--yellow); color: var(--ink); }
+
+    /* KPI */
+    .kpi { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px 12px; display: flex; flex-direction: column; gap: 4px; transition: box-shadow .15s, transform .15s; }
+    .kpi:hover { box-shadow: 0 8px 24px rgba(29, 29, 27, .06); transform: translateY(-1px); }
+    .kpi .label { font-size: .72rem; font-weight: 600; color: var(--muted); }
+    .kpi .value { font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .kpi .cmp { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .kpi .spark { height: 34px; margin-top: 4px; }
+    .kpi.hero { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .kpi.hero .label, .kpi.hero .cmp { color: #BDBAB2; }
+    .kpi.unavailable { background: repeating-linear-gradient(135deg, #fff, #fff 10px, #FAF8F3 10px, #FAF8F3 20px); }
+    .pill { font-size: .68rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+    .pill-up { background: var(--green-soft); color: var(--up); }
+    .pill-down { background: #FDECEC; color: var(--down); }
+    .pill-flat { background: var(--canvas); color: var(--muted); }
+    .kpi.hero .pill-up { background: rgba(0, 160, 130, .22); color: #4FD1B5; }
+    .kpi.hero .pill-down { background: rgba(229, 72, 77, .2); color: #FF8A8E; }
+    .delta-up { color: var(--up); font-weight: 700; }
+    .delta-down { color: var(--down); font-weight: 700; }
+    .chip { font-size: .62rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; letter-spacing: .02em; }
+    .chip-warn { background: var(--yellow-soft); color: #8A5A00; }
+    .chip-off { background: var(--canvas); color: var(--muted); }
+    .chip-err { background: #FDECEC; color: var(--down); }
+
+    .section-title { font-size: .78rem; font-weight: 800; letter-spacing: -.01em; }
     table.dd { width: 100%; font-size: .78rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-    table.dd th { text-align: right; font-weight: 600; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid #e5e7eb; white-space: nowrap; }
+    table.dd th { text-align: right; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; font-size: .7rem; }
     table.dd th:first-child, table.dd td:first-child { text-align: left; }
-    table.dd td { text-align: right; padding: 6px 10px; border-bottom: 1px solid #f3f4f6; white-space: nowrap; }
-    table.dd tr.total td { font-weight: 700; border-top: 1px solid #e5e7eb; }
-    table.dd tr.unreliable td { color: #9ca3af; background: #fafafa; }
-    table.dd tr.incomplete td:first-child::after { content: ' (incomplete)'; color: #b45309; font-size: .65rem; }
-    .loading-spinner { border: 3px solid #e5e7eb; border-top: 3px solid var(--green); border-radius: 50%; width: 20px; height: 20px; animation: spin .8s linear infinite; display: inline-block; }
+    table.dd td { text-align: right; padding: 8px 10px; border-bottom: 1px solid #F3F0E9; white-space: nowrap; }
+    table.dd tr:hover td { background: #FCFBF8; }
+    table.dd tr.total td { font-weight: 800; border-top: 1px solid var(--line); border-bottom: 0; }
+    table.dd tr.unreliable td { color: #B8B4AA; }
+    table.dd tr.incomplete td:first-child::after { content: ' · incomplete'; color: #B07A00; font-size: .65rem; }
+    .tier-dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: 8px; }
+    .loading-spinner { border: 3px solid var(--line); border-top: 3px solid var(--yellow); border-radius: 50%; width: 18px; height: 18px; animation: spin .8s linear infinite; display: inline-block; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .preset { font-size: .7rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #f3f4f6; }
-    .preset:hover { background: #fde68a; }
     .chart-box { position: relative; height: 260px; }
+    .fade-in { animation: fade .25s ease-out; }
+    @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   </style>
 </head>
 
-<body class="p-2 sm:p-6">
-<div class="max-w-7xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden border border-gray-200">
+<body>
+<div class="app">
 
-  <!-- HEADER -->
-  <div class="glovo-yellow px-5 sm:px-8 py-5 flex flex-wrap gap-3 justify-between items-center border-b border-yellow-400">
-    <div>
-      <div class="text-2xl sm:text-3xl font-extrabold text-black tracking-tight">DEEP DIVE <span class="font-medium">2.0</span></div>
-      <div class="text-[10px] sm:text-xs font-medium text-black/70 mt-1">
-        Partner performance: orders, promo, ads, funnel & operations. Questions? Contact <span class="font-bold">Oliwia Korobczyc</span>.
+  <!-- SIDEBAR -->
+  <aside class="sidebar px-3 pt-5">
+    <div class="flex items-center gap-2.5 px-2 mb-6">
+      <div class="w-9 h-9 rounded-xl glovo-yellow flex items-center justify-center">
+        <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="#1D1D1B" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg>
+      </div>
+      <div>
+        <div class="text-[15px] font-extrabold leading-none tracking-tight">Deep Dive</div>
+        <div class="text-[10px] font-semibold text-[color:var(--muted)] mt-1">Partner performance · 2.0</div>
       </div>
     </div>
-    <div class="flex items-center gap-2">
-      <span id="fxBadge" class="bg-white text-black text-xs font-bold px-3 py-1 rounded-full">EUR/PLN –</span>
-      <button id="settingsBtn" type="button" onclick="openSettings()" class="hidden bg-black text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">Settings</button>
+    <nav id="tabs" class="space-y-1"></nav>
+    <div class="side-foot mt-auto pb-5 px-2 space-y-3">
+      <div class="rounded-2xl p-3 text-[11px]" style="background:var(--canvas)">
+        <div class="font-bold">EUR → PLN</div>
+        <div class="text-[color:var(--muted)] mt-0.5">Ads & promo amounts converted at <b id="fxBadge" class="text-[color:var(--ink)]">–</b></div>
+        <button id="settingsBtn" type="button" onclick="openSettings()" class="hidden mt-2 font-bold underline underline-offset-2">Settings</button>
+      </div>
+      <div class="text-[10px] text-[color:var(--muted)] leading-relaxed">Questions or something looks off?<br>Contact <b class="text-[color:var(--ink)]">Oliwia Korobczyc</b>.</div>
     </div>
-  </div>
+  </aside>
 
-  <!-- FILTERS -->
-  <div class="p-4 sm:p-6 bg-gray-50 border-b border-gray-200">
-    <div class="glovo-card p-5 space-y-4">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-
-        <div class="lg:col-span-4">
-          <label class="block text-xs font-medium text-gray-600 mb-1">Identifier</label>
-          <div class="flex gap-1 mb-2 text-[11px] font-bold">
-            <button type="button" data-mode="name" class="mode-btn px-3 py-1 rounded-full">Partner</button>
-            <button type="button" data-mode="store_id" class="mode-btn px-3 py-1 rounded-full">Store ID</button>
-            <button type="button" data-mode="address_id" class="mode-btn px-3 py-1 rounded-full">Address ID</button>
+  <div class="main">
+    <!-- FILTER BAR -->
+    <div class="topbar px-4 sm:px-8 py-3">
+      <div class="flex flex-wrap items-end gap-3">
+        <div class="flex flex-col gap-1.5 min-w-0 flex-1 basis-[260px]">
+          <div class="seg self-start">
+            <button type="button" data-mode="name" class="mode-btn">Partner</button>
+            <button type="button" data-mode="store_id" class="mode-btn">Store ID</button>
+            <button type="button" data-mode="address_id" class="mode-btn">Address ID</button>
           </div>
-          <div id="nameInputWrap">
-            <input type="text" id="partnerInput" list="partnersDatalist" placeholder="Loading partners…"
-                   class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-yellow-400 outline-none">
+          <div id="nameInputWrap" class="relative">
+            <svg viewBox="0 0 24 24" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="#77756F" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg>
+            <input type="text" id="partnerInput" list="partnersDatalist" placeholder="Loading partners…" class="field w-full" style="padding-left:34px" title="Several brands? Separate with commas.">
             <datalist id="partnersDatalist"></datalist>
-            <p class="text-[10px] text-gray-400 mt-1">Several brands? Separate with commas.</p>
           </div>
           <div id="idsInputWrap" class="hidden">
-            <textarea id="idsInput" rows="2" placeholder="Paste IDs (any separator)"
-                      class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-yellow-400 outline-none"></textarea>
+            <input type="text" id="idsInput" placeholder="Paste IDs (any separator)" class="field w-full">
           </div>
         </div>
 
-        <div class="lg:col-span-4">
-          <label class="block text-xs font-medium text-gray-600 mb-1">Current period</label>
-          <div class="flex gap-2">
-            <input type="date" id="curFrom" class="w-full min-w-0 px-3 py-2 border rounded-lg text-sm">
-            <input type="date" id="curTo" class="w-full min-w-0 px-3 py-2 border rounded-lg text-sm">
-          </div>
-          <div class="flex flex-wrap gap-1 mt-2">
-            <button type="button" class="preset" onclick="applyPreset('l7')">Last 7d</button>
-            <button type="button" class="preset" onclick="applyPreset('l28')">Last 28d</button>
+        <div class="flex flex-col gap-1.5">
+          <div class="flex flex-wrap gap-1">
+            <button type="button" class="preset" onclick="applyPreset('l7')">7d</button>
+            <button type="button" class="preset" onclick="applyPreset('l28')">28d</button>
             <button type="button" class="preset" onclick="applyPreset('mtd')">MTD</button>
             <button type="button" class="preset" onclick="applyPreset('lm')">Last month</button>
             <button type="button" class="preset" onclick="applyPreset('qtd')">QTD</button>
             <button type="button" class="preset" onclick="applyPreset('ytd')">YTD</button>
           </div>
-        </div>
-
-        <div class="lg:col-span-3">
-          <label class="block text-xs font-medium text-gray-600 mb-1">Compare with</label>
-          <select id="cmpMode" class="w-full px-3 py-2 border rounded-lg text-sm bg-white mb-2">
-            <option value="prev">Previous period (same length)</option>
-            <option value="custom">Custom dates</option>
-            <option value="yoy" disabled>Same period last year (no reliable 2025 data yet)</option>
-          </select>
-          <div class="flex gap-2">
-            <input type="date" id="cmpFrom" class="w-full min-w-0 px-3 py-2 border rounded-lg text-sm" disabled>
-            <input type="date" id="cmpTo" class="w-full min-w-0 px-3 py-2 border rounded-lg text-sm" disabled>
+          <div class="flex items-center gap-1.5">
+            <input type="date" id="curFrom" class="field min-w-0">
+            <span class="text-[color:var(--muted)] text-xs">→</span>
+            <input type="date" id="curTo" class="field min-w-0">
           </div>
         </div>
 
-        <div class="lg:col-span-1 flex lg:flex-col justify-end gap-2">
-          <button id="runBtn" type="button" onclick="runDeepDive(false)"
-                  class="glovo-yellow px-4 py-2.5 rounded-lg text-xs font-extrabold text-black hover:bg-yellow-400 w-full">RUN</button>
-          <button type="button" onclick="runDeepDive(true)" title="Ignore cache and re-query BigQuery"
-                  class="px-2 py-1.5 rounded-lg text-[10px] font-bold text-gray-500 hover:text-black w-full">Refresh</button>
+        <div class="flex flex-col gap-1.5">
+          <select id="cmpMode" class="field py-1 text-[11px] font-bold">
+            <option value="prev">vs previous period</option>
+            <option value="custom">vs custom dates</option>
+            <option value="yoy" disabled>vs last year (no reliable 2025 data)</option>
+          </select>
+          <div class="flex items-center gap-1.5">
+            <input type="date" id="cmpFrom" class="field min-w-0" disabled>
+            <span class="text-[color:var(--muted)] text-xs">→</span>
+            <input type="date" id="cmpTo" class="field min-w-0" disabled>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1">
+          <button id="runBtn" type="button" onclick="runDeepDive(false)" class="btn-primary">Run analysis</button>
+          <button type="button" onclick="runDeepDive(true)" title="Ignore cache and re-query BigQuery" class="btn-ghost">
+            <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+          </button>
         </div>
       </div>
-      <div id="statusLine" class="text-xs text-gray-500 min-h-[1rem]"></div>
+      <div id="statusLine" class="text-[11px] text-[color:var(--muted)] mt-2 min-h-[1rem]"></div>
     </div>
-  </div>
 
-  <!-- TABS -->
-  <div class="bg-gray-100 px-4 sm:px-6 pt-3 border-b border-gray-200 flex text-xs font-bold overflow-x-auto" id="tabs"></div>
-
-  <div id="content" class="p-4 sm:p-6 bg-gray-50 min-h-[420px]">
-    <div class="glovo-card p-10 text-center text-sm text-gray-500" id="emptyState">
-      Pick a partner and period, then hit <b>RUN</b>.<br>
-      <span class="text-xs">Data from before a source's "reliable from" date is greyed out instead of shown as real numbers. See <b>Data Health</b>.</span>
+    <div id="content" class="px-4 sm:px-8 py-6">
+      <div class="glovo-card p-10 sm:p-14 text-center" id="emptyState">
+        <div class="w-14 h-14 rounded-2xl glovo-yellow mx-auto flex items-center justify-center mb-4">
+          <svg viewBox="0 0 24 24" class="w-7 h-7" fill="none" stroke="#1D1D1B" stroke-width="2.2" stroke-linecap="round"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+        </div>
+        <div class="text-lg font-extrabold tracking-tight">Pick a partner and a period</div>
+        <div class="text-sm text-[color:var(--muted)] mt-1 max-w-md mx-auto">Then hit <b>Run analysis</b>. Data from before a source's "reliable from" date is shown as n/a instead of misleading numbers. Check <b>Data Health</b> for details.</div>
+      </div>
+      <div id="tabBody"></div>
     </div>
-    <div id="tabBody"></div>
   </div>
 </div>
 
 <!-- SETTINGS MODAL -->
-<div id="settingsModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-  <div class="glovo-card p-6 w-full max-w-lg space-y-4">
+<div id="settingsModal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+  <div class="glovo-card p-6 w-full max-w-lg space-y-4 fade-in">
     <div class="flex justify-between items-center">
-      <h3 class="text-sm font-extrabold uppercase tracking-wider">Settings (admin)</h3>
-      <button type="button" onclick="closeSettings()" class="text-gray-400 hover:text-black text-lg">×</button>
+      <h3 class="text-base font-extrabold">Settings</h3>
+      <button type="button" onclick="closeSettings()" class="text-[color:var(--muted)] hover:text-black text-xl leading-none">×</button>
     </div>
     <div>
-      <label class="block text-xs font-medium text-gray-600 mb-1">EUR → PLN rate (ads & promo amounts are stored in EUR)</label>
-      <input id="fxInput" type="number" step="0.0001" class="w-full px-3 py-2 border rounded-lg text-sm">
+      <label class="block text-xs font-semibold text-[color:var(--muted)] mb-1">EUR → PLN rate (ads & promo amounts are stored in EUR)</label>
+      <input id="fxInput" type="number" step="0.0001" class="field w-full">
     </div>
     <div>
-      <div class="text-xs font-medium text-gray-600 mb-1">Reliable from (per source). Empty = default, "none" = whole history OK.</div>
+      <div class="text-xs font-semibold text-[color:var(--muted)] mb-2">Reliable from (per source). Empty = default, "none" = whole history OK.</div>
       <div id="reliableInputs" class="space-y-2"></div>
     </div>
     <div class="flex justify-end gap-2">
-      <button type="button" onclick="closeSettings()" class="px-4 py-2 text-xs font-bold text-gray-500">Cancel</button>
-      <button type="button" onclick="saveSettingsUi()" class="glovo-yellow px-4 py-2 rounded-lg text-xs font-extrabold">Save</button>
+      <button type="button" onclick="closeSettings()" class="btn-ghost">Cancel</button>
+      <button type="button" onclick="saveSettingsUi()" class="btn-primary">Save</button>
     </div>
   </div>
 </div>
@@ -180,6 +225,15 @@
    ========================================================= */
 var APP = { init: null, data: null, health: null, mode: 'name', tab: 'overview', charts: [] };
 
+var ICONS = {
+  overview: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 4v4h6V4zM4 20h6v-3H4z"/>',
+  promo: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="8" cy="8" r="1.5"/>',
+  ads: '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1zM16 8a5 5 0 0 1 0 8M19 5a9 9 0 0 1 0 14"/>',
+  funnel: '<path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/>',
+  ops: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  tiers: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  health: '<path d="M3 12h4l3-8 4 16 3-8h4"/>'
+};
 var TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'promo', label: 'Promo & Prime' },
@@ -304,7 +358,7 @@ document.addEventListener('DOMContentLoaded', function() {
       return '<option value="' + esc(p.name) + '">' + esc((p.segmentation || '') + ' · ' + NF0.format(p.orders90d) + ' orders / 90d') + '</option>';
     }).join('');
     document.getElementById('partnerInput').placeholder = 'Start typing… (e.g. KFC, McDonald\'s)';
-    document.getElementById('fxBadge').textContent = 'EUR/PLN ' + NF2.format(init.eurPln);
+    document.getElementById('fxBadge').textContent = NF2.format(init.eurPln);
     if (init.isAdmin) document.getElementById('settingsBtn').classList.remove('hidden');
     setStatus(init.partners.length + ' active partners loaded.');
   });
@@ -327,7 +381,7 @@ function setMode(mode) {
   APP.mode = mode;
   document.querySelectorAll('.mode-btn').forEach(function(b) {
     var on = b.dataset.mode === mode;
-    b.className = 'mode-btn px-3 py-1 rounded-full ' + (on ? 'bg-black text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200');
+    b.className = 'mode-btn' + (on ? ' on' : '');
   });
   document.getElementById('nameInputWrap').classList.toggle('hidden', mode !== 'name');
   document.getElementById('idsInputWrap').classList.toggle('hidden', mode === 'name');
@@ -381,10 +435,10 @@ function runDeepDive(force) {
     cmpFrom: document.getElementById('cmpFrom').value, cmpTo: document.getElementById('cmpTo').value
   };
   var btn = document.getElementById('runBtn');
-  btn.disabled = true; btn.textContent = '…';
+  btn.disabled = true; btn.innerHTML = '<span class="loading-spinner align-middle"></span>';
   setStatus('<span class="loading-spinner align-middle mr-2"></span>Querying BigQuery (5 sources in parallel)…');
   server('getDeepDive', [req], function(res) {
-    btn.disabled = false; btn.textContent = 'RUN';
+    btn.disabled = false; btn.textContent = 'Run analysis';
     APP.data = res;
     var errs = Object.keys(res.sections).filter(function(k) { return res.sections[k].error; });
     setStatus('Done · ' + esc(values.join(', ')) + ' · ' + res.request.periods.current.from + ' → ' + res.request.periods.current.to +
@@ -394,7 +448,7 @@ function runDeepDive(force) {
     if (APP.tab === 'health') APP.tab = 'overview';
     renderTabs(); renderTab();
   }, function(e) {
-    btn.disabled = false; btn.textContent = 'RUN';
+    btn.disabled = false; btn.textContent = 'Run analysis';
     setStatus('<span class="chip chip-err">Error</span> ' + esc(e && e.message ? e.message : e));
   });
 }
@@ -404,7 +458,9 @@ function runDeepDive(force) {
    ========================================================= */
 function renderTabs() {
   document.getElementById('tabs').innerHTML = TABS.map(function(t) {
-    return '<button type="button" class="tab-btn ' + (t.id === APP.tab ? 'active' : '') + '" onclick="switchTab(\'' + t.id + '\')">' + t.label + '</button>';
+    return '<button type="button" class="nav-item w-full ' + (t.id === APP.tab ? 'active' : '') + '" onclick="switchTab(\'' + t.id + '\')">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[t.id] + '</svg>' +
+      t.label + '</button>';
   }).join('');
 }
 function switchTab(id) { APP.tab = id; renderTabs(); renderTab(); }
@@ -418,19 +474,74 @@ function renderTab() {
   if (!APP.data) { body.innerHTML = ''; document.getElementById('emptyState').classList.remove('hidden'); return; }
   if (APP.tab === 'tiers') { renderTiers(body); return; }
 
-  var html = sourceBanner(TAB_METRICS[APP.tab]) +
-    '<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">' +
-    TAB_METRICS[APP.tab].map(kpiCard).join('') + '</div>';
+  var keys = TAB_METRICS[APP.tab];
+  var html = partnerHeader() + sourceBanner(keys) +
+    '<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">' +
+    keys.map(function(k, i) { return kpiCard(k, i === 0); }).join('') + '</div>';
   var charts = chartSpecs(APP.tab);
   if (charts.length) {
-    html += '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-5">' + charts.map(function(c, i) {
-      return '<div class="glovo-card p-4"><div class="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">' + c.title +
-        '</div><div class="chart-box"><canvas id="chart' + i + '"></canvas></div></div>';
+    html += '<div class="grid grid-cols-1 xl:grid-cols-2 gap-3 mt-3">' + charts.map(function(c, i) {
+      return '<div class="glovo-card p-5"><div class="flex items-center justify-between mb-3"><div class="section-title">' + c.title + '</div>' +
+        '<div class="flex items-center gap-3 text-[10px] font-semibold text-[color:var(--muted)]">' +
+        '<span class="flex items-center gap-1"><span class="w-3 h-[3px] rounded" style="background:var(--green)"></span>Current</span>' +
+        '<span class="flex items-center gap-1"><span class="w-3 h-0 border-t-2 border-dashed" style="border-color:var(--cmp)"></span>Comparison</span></div></div>' +
+        '<div class="chart-box"><canvas id="chart' + i + '"></canvas></div></div>';
     }).join('') + '</div>';
   }
   html += tierTable(TIER_METRICS[APP.tab], 'By city tier');
-  body.innerHTML = html;
+  body.innerHTML = '<div class="fade-in">' + html + '</div>';
+  keys.forEach(function(k) { drawSpark(k); });
   charts.forEach(function(c, i) { drawDailyChart('chart' + i, c); });
+}
+
+function partnerHeader() {
+  var r = APP.data.request, p = r.periods;
+  var modeLabel = { name: 'Partner', store_id: 'Store ID', address_id: 'Address ID' }[r.filterMode];
+  var title = r.filterMode === 'name' ? r.values.join(', ') : r.values.length + ' ' + modeLabel + (r.values.length > 1 ? 's' : '');
+  var days = function(x) { return Math.round((parseIso(x.to) - parseIso(x.from)) / 86400000) + 1; };
+  return '<div class="flex flex-wrap items-end justify-between gap-3 mb-5">' +
+    '<div class="min-w-0"><div class="text-[11px] font-bold uppercase tracking-wider text-[color:var(--muted)]">' + esc(modeLabel) + ' · ' + esc(TABS.filter(function(t) { return t.id === APP.tab; })[0].label) + '</div>' +
+    '<div class="text-2xl sm:text-3xl font-extrabold tracking-tight truncate">' + esc(title) + '</div></div>' +
+    '<div class="flex flex-wrap gap-2 text-[11px] font-semibold">' +
+    '<span class="px-3 py-1.5 rounded-full" style="background:var(--yellow)">' + p.current.from + ' → ' + p.current.to + ' · ' + days(p.current) + 'd</span>' +
+    '<span class="px-3 py-1.5 rounded-full bg-white border" style="border-color:var(--line)">vs ' + p.comparison.from + ' → ' + p.comparison.to + '</span></div></div>';
+}
+
+/* Dzienna seria metryki: łączy dzienne wiersze wszystkich źródeł po dacie */
+function dailyMetricSeries(key, period) {
+  var byDate = {};
+  M[key].src.forEach(function(src) {
+    var sec = APP.data.sections[src];
+    if (!sec.data || !sec.data.daily[period]) return;
+    var from = sec.availability[period].reliableFrom;
+    sec.data.daily[period].forEach(function(r) {
+      if (from && r.d < from) return;
+      byDate[r.d] = byDate[r.d] || {};
+      byDate[r.d][src] = r;
+    });
+  });
+  return Object.keys(byDate).sort().map(function(d) {
+    var t = {};
+    M[key].src.forEach(function(s) { t[s] = byDate[d][s] || {}; });
+    var v = null;
+    try { v = M[key].f(t); } catch (e) {}
+    return (v === undefined || !isFinite(v)) ? null : v;
+  });
+}
+
+function drawSpark(key) {
+  var el = document.getElementById('spark-' + key);
+  if (!el) return;
+  var hero = el.dataset.hero === '1';
+  var data = dailyMetricSeries(key, 'current');
+  if (data.length < 2) return;
+  APP.charts.push(new Chart(el, {
+    type: 'line',
+    data: { labels: data.map(function(_, i) { return i; }), datasets: [{ data: data, borderColor: hero ? '#FFC244' : '#00A082', borderWidth: 1.6, pointRadius: 0, tension: .35, fill: true,
+      backgroundColor: hero ? 'rgba(255,194,68,.12)' : 'rgba(0,160,130,.08)', spanGaps: true }] },
+    options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      scales: { x: { display: false }, y: { display: false } }, elements: { line: { capBezierPoints: true } } }
+  }));
 }
 
 /* =========================================================
@@ -469,30 +580,34 @@ function metricValue(key, period, tier) {
 /* =========================================================
    KPI CARDS
    ========================================================= */
-function deltaHtml(cur, cmp, better, isRatio) {
-  if (cur === null || cmp === null || !isFinite(cur) || !isFinite(cmp) || cmp === 0) return '<span class="text-gray-400">–</span>';
+function deltaHtml(cur, cmp, better, isRatio, asPill) {
+  if (cur === null || cmp === null || !isFinite(cur) || !isFinite(cmp) || cmp === 0) return '<span class="text-[color:var(--cmp)]">–</span>';
   var d = isRatio ? (cur - cmp) : (cur / cmp - 1);
   var good = better === 'down' ? d < 0 : d > 0;
   var txt = isRatio ? ((d >= 0 ? '+' : '') + NF2.format(d * 100) + ' pp') : ((d >= 0 ? '+' : '') + NF2.format(d * 100) + '%');
-  if (Math.abs(d) < 0.0005) return '<span class="text-gray-500">' + txt + '</span>';
-  return '<span class="' + (good ? 'delta-up' : 'delta-down') + '">' + (d > 0 ? '▲ ' : '▼ ') + txt + '</span>';
+  var flat = Math.abs(d) < 0.0005;
+  if (flat) txt = isRatio ? '0,00 pp' : '0,00%';
+  if (asPill) return '<span class="pill ' + (flat ? 'pill-flat' : (good ? 'pill-up' : 'pill-down')) + '">' + (flat ? '' : (d > 0 ? '↑ ' : '↓ ')) + txt + '</span>';
+  if (flat) return '<span class="text-[color:var(--muted)]">' + txt + '</span>';
+  return '<span class="' + (good ? 'delta-up' : 'delta-down') + '">' + (d > 0 ? '↑ ' : '↓ ') + txt + '</span>';
 }
 
-function kpiCard(key) {
+function kpiCard(key, hero) {
   var m = M[key];
   var cur = metricValue(key, 'current'), cmp = metricValue(key, 'comparison');
   var isRatio = m.fmt === 'pct';
   if (cur.st.status === 'unavailable' || cur.st.status === 'error') {
-    return '<div class="kpi unavailable"><div class="text-[11px] font-semibold text-gray-500">' + m.label + '</div>' +
-      '<div class="value text-gray-300">n/a</div><div class="cmp">' + statusChip(cur.st) + '</div></div>';
+    return '<div class="kpi unavailable"><div class="label">' + m.label + '</div>' +
+      '<div class="value text-[color:var(--cmp)]">n/a</div><div class="cmp">' + statusChip(cur.st) + '</div></div>';
   }
-  var cmpTxt = (cmp.st.status === 'unavailable' || cmp.st.status === 'error')
-    ? statusChip(cmp.st) + ' comparison'
-    : 'vs ' + fmt(cmp.v, m.fmt) + ' · ' + deltaHtml(cur.v, cmp.v, m.better, isRatio) + (cmp.st.status === 'partial' ? ' ' + statusChip(cmp.st) : '');
-  return '<div class="kpi"' + (m.hint ? ' title="' + esc(m.hint) + '"' : '') + '>' +
-    '<div class="text-[11px] font-semibold text-gray-500 flex justify-between gap-2"><span>' + m.label + '</span>' +
-    (cur.st.status === 'partial' ? statusChip(cur.st) : '') + '</div>' +
-    '<div class="value">' + fmt(cur.v, m.fmt) + '</div><div class="cmp">' + cmpTxt + '</div></div>';
+  var cmpOk = !(cmp.st.status === 'unavailable' || cmp.st.status === 'error');
+  var cmpTxt = cmpOk
+    ? deltaHtml(cur.v, cmp.v, m.better, isRatio, true) + '<span>vs ' + fmt(cmp.v, m.fmt) + '</span>' + (cmp.st.status === 'partial' ? statusChip(cmp.st) : '')
+    : statusChip(cmp.st);
+  return '<div class="kpi' + (hero ? ' hero' : '') + '"' + (m.hint ? ' title="' + esc(m.hint) + '"' : '') + '>' +
+    '<div class="label flex justify-between gap-2"><span>' + m.label + '</span>' + (cur.st.status === 'partial' ? statusChip(cur.st) : '') + '</div>' +
+    '<div class="value">' + fmt(cur.v, m.fmt) + '</div><div class="cmp">' + cmpTxt + '</div>' +
+    '<div class="spark"><canvas id="spark-' + key + '" data-hero="' + (hero ? 1 : 0) + '"></canvas></div></div>';
 }
 
 function statusChip(st) {
@@ -513,22 +628,26 @@ function sourceBanner(keys) {
     return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: data before ' + esc(a[bad[0]].reliableFrom) +
       ' is not reliable (' + bad.join(' & ') + ' period affected).</li>';
   }).join('');
-  return notes ? '<div class="mb-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs p-3"><ul class="list-disc pl-4 space-y-1">' + notes + '</ul></div>' : '';
+  return notes ? '<div class="mb-4 rounded-2xl text-xs p-4 flex gap-3" style="background:var(--yellow-soft);color:#6B4700">' +
+    '<svg viewBox="0 0 24 24" class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>' +
+    '<ul class="space-y-1">' + notes + '</ul></div>' : '';
 }
 
 /* =========================================================
    TIER TABLES
    ========================================================= */
+var TIER_COLORS = { WARSAW: '#1D1D1B', LARGE: '#00A082', MEDIUM: '#FFC244', SMALL: '#B8B4AA' };
 function tierTable(keys, title) {
   var tiers = APP.init ? APP.init.tiers : ['WARSAW', 'LARGE', 'MEDIUM', 'SMALL'];
   var head = '<tr><th>Tier</th>' + keys.map(function(k) { return '<th>' + M[k].label + '</th><th>Δ</th>'; }).join('') + '</tr>';
   var row = function(label, tier, cls) {
-    return '<tr class="' + (cls || '') + '"><td>' + label + '</td>' + keys.map(function(k) {
+    var dot = tier ? '<span class="tier-dot" style="background:' + TIER_COLORS[tier] + '"></span>' : '';
+    return '<tr class="' + (cls || '') + '"><td>' + dot + label + '</td>' + keys.map(function(k) {
       var c = metricValue(k, 'current', tier), p = metricValue(k, 'comparison', tier);
       return '<td>' + fmt(c.v, M[k].fmt) + '</td><td>' + deltaHtml(c.v, p.v, M[k].better, M[k].fmt === 'pct') + '</td>';
     }).join('') + '</tr>';
   };
-  return '<div class="glovo-card p-4 mt-5"><div class="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">' + title +
+  return '<div class="glovo-card p-5 mt-3"><div class="section-title mb-2">' + title +
     '</div><div class="overflow-x-auto"><table class="dd">' + head +
     tiers.map(function(t) { return row(t, t); }).join('') + row('Total', null, 'total') + '</table></div></div>';
 }
@@ -582,19 +701,22 @@ function drawDailyChart(canvasId, spec) {
     data: {
       labels: labels,
       datasets: [
-        { label: 'Current', data: cur.map(function(r) { return r.v; }), borderColor: '#00A082', backgroundColor: 'rgba(0,160,130,.08)', fill: true, tension: .25, pointRadius: 0, borderWidth: 2 },
-        { label: 'Comparison (aligned by day)', data: cmp.slice(0, labels.length).map(function(r) { return r.v; }), borderColor: '#9ca3af', borderDash: [4, 4], tension: .25, pointRadius: 0, borderWidth: 1.5 }
+        { label: 'Current', data: cur.map(function(r) { return r.v; }), borderColor: '#00A082', backgroundColor: function(ctx) {
+            var a = ctx.chart.chartArea; if (!a) return 'rgba(0,160,130,.1)';
+            var g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom); g.addColorStop(0, 'rgba(0,160,130,.22)'); g.addColorStop(1, 'rgba(0,160,130,0)'); return g;
+          }, fill: true, tension: .3, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2 },
+        { label: 'Comparison (aligned by day)', data: cmp.slice(0, labels.length).map(function(r) { return r.v; }), borderColor: '#B8B4AA', borderDash: [5, 4], tension: .3, pointRadius: 0, borderWidth: 1.5 }
       ]
     },
     options: {
       maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: { labels: { boxWidth: 10, font: { size: 10 } } },
-        tooltip: { callbacks: { label: function(ctx) { return ctx.dataset.label + ': ' + fmt(ctx.parsed.y, spec.fmt); } } }
+        legend: { display: false },
+        tooltip: { backgroundColor: '#1D1D1B', padding: 10, cornerRadius: 10, titleFont: { weight: '700' }, callbacks: { label: function(ctx) { return ctx.dataset.label + ': ' + fmt(ctx.parsed.y, spec.fmt); } } }
       },
       scales: {
-        x: { ticks: { maxTicksLimit: 10, font: { size: 10 } }, grid: { display: false } },
-        y: { ticks: { font: { size: 10 }, callback: function(v) { return fmt(v, spec.fmt === 'pln2' ? 'pln' : spec.fmt); } }, grid: { color: '#f3f4f6' } }
+        x: { ticks: { maxTicksLimit: 8, font: { size: 10 }, color: '#77756F' }, grid: { display: false }, border: { display: false } },
+        y: { ticks: { maxTicksLimit: 5, font: { size: 10 }, color: '#77756F', callback: function(v) { return fmt(v, spec.fmt === 'pln2' ? 'pln' : spec.fmt); } }, grid: { color: '#F3F0E9' }, border: { display: false } }
       }
     }
   });
@@ -614,14 +736,16 @@ var HEALTH_LABELS = {
 
 function renderHealth(body) {
   var h = APP.health;
-  var top = '<div class="glovo-card p-5 mb-4 flex flex-wrap items-end gap-4">' +
-    '<div class="flex-1 min-w-[240px]"><div class="text-sm font-extrabold">Data Health: source audit</div>' +
-    '<div class="text-xs text-gray-500 mt-1">Monthly national (PL) totals per source table. Use it to see from when each table makes sense and whether sources agree. ' +
+  var top = '<div class="mb-5"><div class="text-[11px] font-bold uppercase tracking-wider text-[color:var(--muted)]">Data Health</div>' +
+    '<div class="text-2xl sm:text-3xl font-extrabold tracking-tight">Source audit</div></div>' +
+    '<div class="glovo-card p-5 mb-3 flex flex-wrap items-end gap-4">' +
+    '<div class="flex-1 min-w-[240px]">' +
+    '<div class="text-xs text-[color:var(--muted)] leading-relaxed">Monthly national (PL) totals per source table. Use it to see from when each table makes sense and whether sources agree. ' +
     'Greyed rows are before the source\'s current "reliable from" date. Results are cached for 6 h.</div></div>' +
-    '<div><label class="block text-[11px] text-gray-500 mb-1">Since</label><input type="date" id="healthSince" value="' + (h ? h.since : '2024-07-01') + '" class="px-3 py-2 border rounded-lg text-sm"></div>' +
-    '<button type="button" onclick="runHealth(false)" class="glovo-yellow px-4 py-2.5 rounded-lg text-xs font-extrabold">RUN AUDIT</button>' +
-    '<button type="button" onclick="runHealth(true)" class="px-2 py-2 text-[10px] font-bold text-gray-500 hover:text-black">Refresh</button></div>';
-  if (!h) { body.innerHTML = top + '<div class="glovo-card p-8 text-center text-sm text-gray-500">Run the audit (scans whole-country data; may take a minute).</div>'; return; }
+    '<div><label class="block text-[11px] font-semibold text-[color:var(--muted)] mb-1">Since</label><input type="date" id="healthSince" value="' + (h ? h.since : '2024-07-01') + '" class="field"></div>' +
+    '<button type="button" onclick="runHealth(false)" class="btn-primary">Run audit</button>' +
+    '<button type="button" onclick="runHealth(true)" class="btn-ghost">Refresh</button></div>';
+  if (!h) { body.innerHTML = top + '<div class="glovo-card p-10 text-center text-sm text-[color:var(--muted)]">Run the audit (scans whole-country data; may take a minute).</div>'; return; }
 
   var html = top + reconChartBox() + Object.keys(HEALTH_LABELS).map(function(k) { return healthTable(k); }).join('') + columnsBox();
   body.innerHTML = html;
@@ -642,7 +766,7 @@ function runHealth(force) {
 
 function healthTable(key) {
   var h = APP.health;
-  if (h.errors[key]) return '<div class="glovo-card p-4 mb-4"><div class="text-xs font-bold mb-1">' + HEALTH_LABELS[key] + '</div><span class="chip chip-err">failed</span> <span class="text-xs">' + esc(h.errors[key]) + '</span></div>';
+  if (h.errors[key]) return '<div class="glovo-card p-5 mb-3"><div class="text-xs font-bold mb-1">' + HEALTH_LABELS[key] + '</div><span class="chip chip-err">failed</span> <span class="text-xs">' + esc(h.errors[key]) + '</span></div>';
   var rows = h.results[key] || [];
   if (!rows.length) return '';
   var cols = Object.keys(rows[0]).filter(function(c) { return c !== 'month'; });
@@ -661,14 +785,14 @@ function healthTable(key) {
       return '<td>' + (typeof v === 'number' ? (Math.abs(v) < 100 && v % 1 ? NF2.format(v) : NF0.format(v)) : esc(v)) + '</td>';
     }).join('') + '</tr>';
   }).join('');
-  return '<div class="glovo-card p-4 mb-4"><div class="flex justify-between items-center mb-2"><div class="text-xs font-bold uppercase tracking-wider text-gray-700">' +
+  return '<div class="glovo-card p-5 mb-3"><div class="flex justify-between items-center mb-2"><div class="section-title">' +
     HEALTH_LABELS[key] + '</div>' + (srcKey ? '<span class="text-[11px] text-gray-500">reliable from: <b>' + esc(from || 'whole history') + '</b></span>' : '') +
     '</div><div class="overflow-x-auto max-h-[360px]"><table class="dd"><tr><th>Month</th>' + cols.map(function(c) { return '<th>' + esc(c) + '</th>'; }).join('') +
     '</tr>' + body + '</table></div></div>';
 }
 
 function reconChartBox() {
-  return '<div class="glovo-card p-4 mb-4"><div class="text-xs font-bold uppercase tracking-wider text-gray-700">Orders per month: do the sources agree?</div>' +
+  return '<div class="glovo-card p-5 mb-3"><div class="section-title">Orders per month: do the sources agree?</div>' +
     '<div class="text-[11px] text-gray-500 mb-2">In a healthy month the lines sit close together. Where one source drops or spikes away from the others, that source is broken for that month.</div>' +
     '<div class="chart-box" style="height:300px"><canvas id="reconChart"></canvas></div></div>';
 }
@@ -680,8 +804,8 @@ function drawReconChart() {
   put('orders', 'delivered_orders'); put('promo', 'total_orders'); put('funnel', 'orders_created'); put('ops', 'delivered_orders'); put('ads', 'ad_orders');
   var labels = Object.keys(months).sort();
   var ds = [
-    ['orders', 'order_descriptors (delivered)', '#111827'], ['promo', 'Promos OKR (total_orders)', '#00A082'],
-    ['ops', 'Northstar (delivered)', '#2563eb'], ['funnel', 'Perseus (orders created)', '#d97706'], ['ads', 'Ads (attributed orders)', '#a855f7']
+    ['orders', 'order_descriptors (delivered)', '#1D1D1B'], ['promo', 'Promos OKR (total_orders)', '#00A082'],
+    ['ops', 'Northstar (delivered)', '#3B82F6'], ['funnel', 'Perseus (orders created)', '#FFC244'], ['ads', 'Ads (attributed orders)', '#B8B4AA']
   ].map(function(d) {
     return { label: d[1], data: labels.map(function(m) { return months[m][d[0]] === undefined ? null : months[m][d[0]]; }), borderColor: d[2], backgroundColor: d[2], tension: .2, pointRadius: 2, borderWidth: 2 };
   });
@@ -698,7 +822,7 @@ function columnsBox() {
   if (!rows.length) return '';
   var byTable = {};
   rows.forEach(function(r) { (byTable[r.table_name] = byTable[r.table_name] || []).push(r.column_name + ' <span class="text-gray-400">' + esc(r.data_type) + '</span>'); });
-  return '<div class="glovo-card p-4 mb-4"><div class="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">Table schemas</div>' +
+  return '<div class="glovo-card p-5 mb-3"><div class="section-title mb-2">Table schemas</div>' +
     '<div class="text-[11px] text-gray-500 mb-2">Look here for PLN/local-currency columns (to replace the EUR rate) and session-based Perseus metrics.</div>' +
     Object.keys(byTable).map(function(t) {
       return '<details class="mb-1"><summary class="text-xs font-semibold cursor-pointer">' + esc(t) + ' (' + byTable[t].length + ')</summary>' +
@@ -714,7 +838,7 @@ function openSettings() {
   document.getElementById('fxInput').value = APP.init.eurPln;
   document.getElementById('reliableInputs').innerHTML = Object.keys(s).map(function(k) {
     return '<div class="flex items-center gap-2"><span class="text-xs w-1/2">' + esc(s[k].label) + '<br><span class="text-[10px] text-gray-400">default: ' + esc(s[k].defaultReliableFrom || 'whole history') + '</span></span>' +
-      '<input data-src="' + k + '" class="rel-input w-1/2 px-2 py-1 border rounded text-xs" placeholder="YYYY-MM-DD / none" value="' + esc(s[k].reliableFrom === s[k].defaultReliableFrom ? '' : (s[k].reliableFrom || 'none')) + '"></div>';
+      '<input data-src="' + k + '" class="rel-input field w-1/2 text-xs" placeholder="YYYY-MM-DD / none" value="' + esc(s[k].reliableFrom === s[k].defaultReliableFrom ? '' : (s[k].reliableFrom || 'none')) + '"></div>';
   }).join('');
   document.getElementById('settingsModal').classList.remove('hidden');
 }
@@ -724,7 +848,7 @@ function saveSettingsUi() {
   document.querySelectorAll('.rel-input').forEach(function(i) { rel[i.dataset.src] = i.value.trim(); });
   server('saveSettings', [{ eurPln: document.getElementById('fxInput').value, reliableFrom: rel }], function(res) {
     APP.init.sources = res.sources; APP.init.eurPln = res.eurPln;
-    document.getElementById('fxBadge').textContent = 'EUR/PLN ' + NF2.format(res.eurPln);
+    document.getElementById('fxBadge').textContent = NF2.format(res.eurPln);
     closeSettings();
     setStatus('Settings saved. Hit RUN to recalculate.');
   });

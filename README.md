@@ -1,7 +1,7 @@
 # Deep Dive 2.0
 
 Web app (Google Apps Script + BigQuery) to replace the old "Automated Deep Dive per Partner" sheet.
-Same setup as Promo Log 2.0: `doGet` serves `Index.html`, and the server reads BigQuery through the
+Same Apps Script setup as Promo Log 2.0, with its own UI: `doGet` serves `Index.html`, and the server reads BigQuery through the
 Advanced Service in the `dhub-glovo` project.
 
 ## What it shows
