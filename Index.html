@@ -691,6 +691,8 @@ function sourceBanner(keys) {
   keys.forEach(function(k) { M[k].src.forEach(function(s) { srcs[s] = true; }); });
   var notes = Object.keys(srcs).map(function(s) {
     var sec = APP.data.sections[s];
+    if (sec.error && /permission to call bigquery/i.test(sec.error)) return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) +
+      '</b>: no permission to BigQuery for your account. Ask Oliwia to deploy the app as "Execute as: Me", or open the app again and tick BigQuery on the consent screen.</li>';
     if (sec.error) return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: query failed: ' + esc(sec.error) + '</li>';
     var a = sec.availability, bad = ['current', 'comparison'].filter(function(p) { return a[p].status !== 'ok'; });
     if (!bad.length) return '';

@@ -95,7 +95,9 @@ stored in Script Properties, so no deploy is needed. The same goes for the EUR�
 2. Copy in `Code.gs`, `Config.gs`, `BigQuery.gs`, `Queries.gs`, `DataHealth.gs` and `Index.html`
    (or use `clasp push`), plus `appsscript.json`. To see the manifest: Project Settings → Show "appsscript.json".
 3. Services → add **BigQuery API** (v2). It is already declared in the manifest.
-4. Deploy → New deployment → Web app. It runs as *User accessing the web app* (that user's BQ access) and is open to anyone in the domain.
+4. Deploy → New deployment → Web app. Set **Execute as: Me** and **Who has access: anyone in the domain**.
+   With *User accessing the web app* every user needs their own BigQuery access to `dhub-glovo` and must tick
+   BigQuery on the consent screen; otherwise queries fail with "You do not have permission to call bigquery.jobs.insert".
 5. Admins are listed in `DD_ADMIN_EMAILS` (`Config.gs`).
 
 ## Local preview

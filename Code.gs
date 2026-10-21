@@ -2,6 +2,8 @@
  * Deep Dive Tool 2.0: główny punkt wejścia aplikacji webowej
  */
 function doGet() {
+  // Przy "Execute as: User accessing" wymusza okno zgody, jeśli ktoś nie zaznaczył BigQuery
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   return HtmlService.createTemplateFromFile('Index')
       .evaluate()
       .setTitle('Deep Dive 2.0')
