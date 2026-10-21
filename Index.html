@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deep Dive 2.0</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --yellow: #F2CC38;
+      --green: #00A082;
+      --ink: #111827;
+      --muted: #6b7280;
+      --up: #059669;
+      --down: #dc2626;
+      --cmp: #9ca3af;
+    }
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: radial-gradient(circle at top left, #12382b 0%, #08251c 45%, #041812 100%);
+      color: var(--ink);
+    }
+    .glovo-yellow { background-color: var(--yellow); }
+    .glovo-card {
+      background: #fff;
+      border-radius: 18px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+      border: 1px solid rgba(15, 23, 42, 0.06);
+    }
+    .kpi { border-radius: 14px; border: 1px solid #eef0f3; background: #fff; padding: 14px 16px; }
+    .kpi.unavailable { background: repeating-linear-gradient(45deg, #f9fafb, #f9fafb 8px, #f3f4f6 8px, #f3f4f6 16px); }
+    .kpi .value { font-size: 1.45rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .kpi .cmp { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .delta-up { color: var(--up); }
+    .delta-down { color: var(--down); }
+    .chip { font-size: .62rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: .04em; }
+    .chip-warn { background: #fef3c7; color: #92400e; }
+    .chip-off { background: #e5e7eb; color: #4b5563; }
+    .chip-err { background: #fee2e2; color: #991b1b; }
+    .tab-btn { padding: 10px 18px; color: var(--muted); white-space: nowrap; }
+    .tab-btn.active { background: #fff; color: #000; border-top: 2px solid #eab308; border-radius: 8px 8px 0 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+    table.dd { width: 100%; font-size: .78rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    table.dd th { text-align: right; font-weight: 600; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid #e5e7eb; white-space: nowrap; }
+    table.dd th:first-child, table.dd td:first-child { text-align: left; }
+    table.dd td { text-align: right; padding: 6px 10px; border-bottom: 1px solid #f3f4f6; white-space: nowrap; }
+    table.dd tr.total td { font-weight: 700; border-top: 1px solid #e5e7eb; }
+    table.dd tr.unreliable td { color: #9ca3af; background: #fafafa; }
+    table.dd tr.incomplete td:first-child::after { content: ' (incomplete)'; color: #b45309; font-size: .65rem; }
+    .loading-spinner { border: 3px solid #e5e7eb; border-top: 3px solid var(--green); border-radius: 50%; width: 20px; height: 20px; animation: spin .8s linear infinite; display: inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .preset { font-size: .7rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #f3f4f6; }
+    .preset:hover { background: #fde68a; }
+    .chart-box { position: relative; height: 260px; }
+  </style>
+</head>
+
+<body class="p-2 sm:p-6">
+<div class="max-w-7xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden border border-gray-200">
+
+  <!-- HEADER -->
+  <div class="glovo-yellow px-5 sm:px-8 py-5 flex flex-wrap gap-3 justify-between items-center border-b border-yellow-400">
+    <div>
+      <div class="text-2xl sm:text-3xl font-extrabold text-black tracking-tight">DEEP DIVE <span class="font-medium">2.0</span></div>
+      <div class="text-[10px] sm:text-xs font-medium text-black/70 mt-1">
+        Partner performance: orders, promo, ads, funnel & operations. Questions? Contact <span class="font-bold">Oliwia Korobczyc</span>.
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <span id="fxBadge" class="bg-white text-black text-xs font-bold px-3 py-1 rounded-full">EUR/PLN –</span>
+      <button id="settingsBtn" type="button" onclick="openSettings()" class="hidden bg-black text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">Settings</button>
+    </div>
+  </div>
+
+  <!-- FILTERS -->
+  <div class="p-4 sm:p-6 bg-gray-50 border-b border-gray-200">
+    <div class="glovo-card p-5 space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+        <div class="lg:col-span-4">
+          <label class="block text-xs font-medium text-gray-600 mb-1">Identifier</label>
+          <div class="flex gap-1 mb-2 text-[11px] font-bold">
+            <button type="button" data-mode="name" class="mode-btn px-3 py-1 rounded-full">Partner</button>
+            <button type="button" data-mode="store_id" class="mode-btn px-3 py-1 rounded-full">Store ID</button>
+            <button type="button" data-mode="address_id" class="mode-btn px-3 py-1 rounded-full">Address ID</button>
+          </div>
+          <div id="nameInputWrap">
+            <input type="text" id="partnerInput" list="partnersDatalist" placeholder="Loading partners…"
+                   class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-yellow-400 outline-none">
+            <datalist id="partnersDatalist"></datalist>
+            <p class="text-[10px] text-gray-400 mt-1">Several brands? Separate with commas.</p>
+          </div>
+          <div id="idsInputWrap" class="hidden">
+            <textarea id="idsInput" rows="2" placeholder="Paste IDs (any separator)"
+                      class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-yellow-400 outline-none"></textarea>
+          </div>
+        </div>
+
+        <div class="lg:col-span-4">
+          <label class="block text-xs font-medium text-gray-600 mb-1">Current period</label>
+          <div class="flex gap-2">
+            <input type="date" id="curFrom" class="w-full min-w-0 px-3 py-2 border rounded-lg text-sm">
+            <input type="date" id="curTo" class="w-full min-w-0 px-3 py-2 border rounded-lg text-sm">
+          </div>
+          <div class="flex flex-wrap gap-1 mt-2">
+            <button type="button" class="preset" onclick="applyPreset('l7')">Last 7d</button>
+            <button type="button" class="preset" onclick="applyPreset('l28')">Last 28d</button>
+            <button type="button" class="preset" onclick="applyPreset('mtd')">MTD</button>
+            <button type="button" class="preset" onclick="applyPreset('lm')">Last month</button>
+            <button type="button" class="preset" onclick="applyPreset('qtd')">QTD</button>
+            <button type="button" class="preset" onclick="applyPreset('ytd')">YTD</button>
+          </div>
+        </div>
+
+        <div class="lg:col-span-3">
+          <label class="block text-xs font-medium text-gray-600 mb-1">Compare with</label>
+          <select id="cmpMode" class="w-full px-3 py-2 border rounded-lg text-sm bg-white mb-2">
+            <option value="prev">Previous period (same length)</option>
+            <option value="custom">Custom dates</option>
+            <option value="yoy" disabled>Same period last year (no reliable 2025 data yet)</option>
+          </select>
+          <div class="flex gap-2">
+            <input type="date" id="cmpFrom" class="w-full min-w-0 px-3 py-2 border rounded-lg text-sm" disabled>
+            <input type="date" id="cmpTo" class="w-full min-w-0 px-3 py-2 border rounded-lg text-sm" disabled>
+          </div>
+        </div>
+
+        <div class="lg:col-span-1 flex lg:flex-col justify-end gap-2">
+          <button id="runBtn" type="button" onclick="runDeepDive(false)"
+                  class="glovo-yellow px-4 py-2.5 rounded-lg text-xs font-extrabold text-black hover:bg-yellow-400 w-full">RUN</button>
+          <button type="button" onclick="runDeepDive(true)" title="Ignore cache and re-query BigQuery"
+                  class="px-2 py-1.5 rounded-lg text-[10px] font-bold text-gray-500 hover:text-black w-full">Refresh</button>
+        </div>
+      </div>
+      <div id="statusLine" class="text-xs text-gray-500 min-h-[1rem]"></div>
+    </div>
+  </div>
+
+  <!-- TABS -->
+  <div class="bg-gray-100 px-4 sm:px-6 pt-3 border-b border-gray-200 flex text-xs font-bold overflow-x-auto" id="tabs"></div>
+
+  <div id="content" class="p-4 sm:p-6 bg-gray-50 min-h-[420px]">
+    <div class="glovo-card p-10 text-center text-sm text-gray-500" id="emptyState">
+      Pick a partner and period, then hit <b>RUN</b>.<br>
+      <span class="text-xs">Data from before a source's "reliable from" date is greyed out instead of shown as real numbers. See <b>Data Health</b>.</span>
+    </div>
+    <div id="tabBody"></div>
+  </div>
+</div>
+
+<!-- SETTINGS MODAL -->
+<div id="settingsModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+  <div class="glovo-card p-6 w-full max-w-lg space-y-4">
+    <div class="flex justify-between items-center">
+      <h3 class="text-sm font-extrabold uppercase tracking-wider">Settings (admin)</h3>
+      <button type="button" onclick="closeSettings()" class="text-gray-400 hover:text-black text-lg">×</button>
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-gray-600 mb-1">EUR → PLN rate (ads & promo amounts are stored in EUR)</label>
+      <input id="fxInput" type="number" step="0.0001" class="w-full px-3 py-2 border rounded-lg text-sm">
+    </div>
+    <div>
+      <div class="text-xs font-medium text-gray-600 mb-1">Reliable from (per source). Empty = default, "none" = whole history OK.</div>
+      <div id="reliableInputs" class="space-y-2"></div>
+    </div>
+    <div class="flex justify-end gap-2">
+      <button type="button" onclick="closeSettings()" class="px-4 py-2 text-xs font-bold text-gray-500">Cancel</button>
+      <button type="button" onclick="saveSettingsUi()" class="glovo-yellow px-4 py-2 rounded-lg text-xs font-extrabold">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =========================================================
+   STATE
+   ========================================================= */
+var APP = { init: null, data: null, health: null, mode: 'name', tab: 'overview', charts: [] };
+
+var TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'promo', label: 'Promo & Prime' },
+  { id: 'ads', label: 'Ads' },
+  { id: 'funnel', label: 'Funnel' },
+  { id: 'ops', label: 'Operations' },
+  { id: 'tiers', label: 'By City Tier' },
+  { id: 'health', label: 'Data Health' }
+];
+
+/* =========================================================
+   FORMATTING
+   ========================================================= */
+var NF0 = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0 });
+var NF2 = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function fmt(v, type) {
+  if (v === null || v === undefined || !isFinite(v)) return '–';
+  if (type === 'pln') return NF0.format(v) + ' zł';
+  if (type === 'pln2') return NF2.format(v) + ' zł';
+  if (type === 'pct') return NF2.format(v * 100) + '%';
+  if (type === 'x') return NF2.format(v) + '×';
+  if (type === 'min') return NF2.format(v) + ' min';
+  return NF0.format(v);
+}
+function div(a, b) { return (b && isFinite(a) && isFinite(b)) ? a / b : null; }
+function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+/* =========================================================
+   METRICS: definicje KPI. src = źródła potrzebne do policzenia.
+   t = { orders: {...sumy}, promo: {...}, ads: {...}, funnel: {...}, ops: {...} }
+   ========================================================= */
+var M = {
+  orders:        { label: 'Orders (delivered)', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.orders; } },
+  gmv:           { label: 'GMV', src: ['orders'], fmt: 'pln', f: function(t) { return t.orders.gmv_pln; } },
+  aov:           { label: 'AOV', src: ['orders'], fmt: 'pln2', f: function(t) { return div(t.orders.gmv_pln, t.orders.orders); } },
+  gmvNet:        { label: 'GMV net of promo', src: ['orders', 'promo'], fmt: 'pln', hint: 'GMV − Promotool discounts', f: function(t) { return t.orders.gmv_pln - (t.promo.discounts_pln || 0); } },
+  ncStore:       { label: 'New customers (brand)', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_store; } },
+  ncGlovo:       { label: 'New to Glovo', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_glovo; } },
+  notDelivered:  { label: 'Not delivered orders', src: ['orders'], fmt: 'n', better: 'down', f: function(t) { return t.orders.not_delivered_orders; } },
+  primeOrders:   { label: 'Prime orders', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.prime_orders; } },
+  primeShare:    { label: '% Prime orders', src: ['orders'], fmt: 'pct', f: function(t) { return div(t.orders.prime_orders, t.orders.orders); } },
+
+  promoOrders:   { label: 'Promo orders', src: ['promo'], fmt: 'n', f: function(t) { return t.promo.promo_orders; } },
+  nonPromoOrders:{ label: 'Non-promo orders', src: ['promo'], fmt: 'n', f: function(t) { return t.promo.non_promo_orders; } },
+  promoShare:    { label: '% Promo orders', src: ['promo'], fmt: 'pct', f: function(t) { return div(t.promo.promo_orders, t.promo.promo_orders + t.promo.non_promo_orders); } },
+  promoGmv:      { label: 'Promo GMV (net)', src: ['promo'], fmt: 'pln', f: function(t) { return t.promo.gmv_promo_pln; } },
+  nonPromoGmv:   { label: 'Non-promo GMV', src: ['promo'], fmt: 'pln', f: function(t) { return t.promo.gmv_non_promo_pln; } },
+  promoGmvShare: { label: '% GMV in promo', src: ['promo'], fmt: 'pct', f: function(t) { return div(t.promo.gmv_promo_pln, t.promo.gmv_promo_pln + t.promo.gmv_non_promo_pln); } },
+  aovPromo:      { label: 'AOV promo', src: ['promo'], fmt: 'pln2', f: function(t) { return div(t.promo.gmv_promo_pln, t.promo.promo_orders); } },
+  aovNonPromo:   { label: 'AOV non-promo', src: ['promo'], fmt: 'pln2', f: function(t) { return div(t.promo.gmv_non_promo_pln, t.promo.non_promo_orders); } },
+  discounts:     { label: 'Promo discounts total', src: ['promo'], fmt: 'pln', f: function(t) { return t.promo.discounts_pln; } },
+  discPartner:   { label: 'Funded by partner', src: ['promo'], fmt: 'pln', f: function(t) { return t.promo.discounts_partner_pln; } },
+  discGlovo:     { label: 'Funded by Glovo', src: ['promo'], fmt: 'pln', f: function(t) { return t.promo.discounts_glovo_pln; } },
+  partnerShare:  { label: '% funded by partner', src: ['promo'], fmt: 'pct', f: function(t) { return div(t.promo.discounts_partner_pln, t.promo.discounts_partner_pln + t.promo.discounts_glovo_pln); } },
+  costPerPromo:  { label: 'Discount per promo order', src: ['promo'], fmt: 'pln2', better: 'down', f: function(t) { return div(t.promo.discounts_pln, t.promo.promo_orders); } },
+
+  adImpr:        { label: 'Ad impressions', src: ['ads'], fmt: 'n', f: function(t) { return t.ads.impressions; } },
+  adClicks:      { label: 'Ad clicks', src: ['ads'], fmt: 'n', f: function(t) { return t.ads.clicks; } },
+  adCtr:         { label: 'Ad CTR', src: ['ads'], fmt: 'pct', f: function(t) { return div(t.ads.clicks, t.ads.impressions); } },
+  adOrders:      { label: 'Ad orders', src: ['ads'], fmt: 'n', f: function(t) { return t.ads.ad_orders; } },
+  adCvr:         { label: 'Ad CVR (orders / clicks)', src: ['ads'], fmt: 'pct', f: function(t) { return div(t.ads.ad_orders, t.ads.clicks); } },
+  adGmv:         { label: 'Ad GMV', src: ['ads'], fmt: 'pln', f: function(t) { return t.ads.ad_gmv_pln; } },
+  adSpend:       { label: 'Total ad spend', src: ['ads'], fmt: 'pln', f: function(t) { return t.ads.spend_pln; } },
+  adPartner:     { label: 'Partner investment', src: ['ads'], fmt: 'pln', hint: 'ad revenue = spend − Glovo credits (compare with ORR)', f: function(t) { return t.ads.partner_cost_pln; } },
+  adCredits:     { label: 'Glovo ad credits', src: ['ads'], fmt: 'pln', f: function(t) { return t.ads.credits_pln; } },
+  adCofin:       { label: '% co-financed by Glovo', src: ['ads'], fmt: 'pct', f: function(t) { return div(t.ads.credits_pln, t.ads.spend_pln); } },
+  roas:          { label: 'ROAS', src: ['ads'], fmt: 'x', f: function(t) { return div(t.ads.ad_gmv_pln, t.ads.spend_pln); } },
+  adNc:          { label: 'New customers (ads)', src: ['ads'], fmt: 'n', f: function(t) { return t.ads.new_customers; } },
+  adReact:       { label: 'Reactivated (ads)', src: ['ads'], fmt: 'n', f: function(t) { return t.ads.reactivated_customers; } },
+
+  fImpr:         { label: 'Store impressions (events)', src: ['funnel'], fmt: 'n', hint: 'Event count, not unique sessions', f: function(t) { return t.funnel.impressions; } },
+  fVisits:       { label: 'Store visits', src: ['funnel'], fmt: 'n', f: function(t) { return t.funnel.store_visits; } },
+  fCtr:          { label: 'Impression → visit', src: ['funnel'], fmt: 'pct', f: function(t) { return div(t.funnel.store_visits, t.funnel.impressions); } },
+  fAtc:          { label: 'Add to cart', src: ['funnel'], fmt: 'n', f: function(t) { return t.funnel.add_to_cart; } },
+  fCheckout:     { label: 'Checkouts', src: ['funnel'], fmt: 'n', f: function(t) { return t.funnel.checkouts; } },
+  fOrders:       { label: 'Orders created', src: ['funnel'], fmt: 'n', f: function(t) { return t.funnel.orders_created; } },
+  fCvr:          { label: 'Visit → order (CVR)', src: ['funnel'], fmt: 'pct', f: function(t) { return div(t.funnel.orders_created, t.funnel.store_visits); } },
+  fCart:         { label: 'Cart → order', src: ['funnel'], fmt: 'pct', f: function(t) { return div(t.funnel.orders_created, t.funnel.add_to_cart); } },
+
+  cdt:           { label: 'Avg. delivery time', src: ['ops'], fmt: 'min', better: 'down', f: function(t) { return div(t.ops.cdt_sum, t.ops.cdt_n); } },
+  prep:          { label: 'Avg. prep time', src: ['ops'], fmt: 'min', better: 'down', f: function(t) { return div(t.ops.prep_sum, t.ops.prep_n); } },
+  awtp:          { label: 'Avoidable wait at pickup', src: ['ops'], fmt: 'min', better: 'down', f: function(t) { return div(t.ops.awtp_sum, t.ops.awtp_n); } },
+  cdtp:          { label: '% cancelled by partner', src: ['ops'], fmt: 'pct', better: 'down', f: function(t) { return div(t.ops.cancelled_by_partner, t.ops.all_orders); } },
+  wmi:           { label: '% wrong / missing items', src: ['ops'], fmt: 'pct', better: 'down', f: function(t) { return div(t.ops.wmi_orders, t.ops.delivered_orders); } }
+};
+
+var TAB_METRICS = {
+  overview: ['orders', 'gmv', 'aov', 'gmvNet', 'ncStore', 'ncGlovo', 'promoShare', 'primeShare', 'adPartner', 'roas', 'fCvr', 'cdt'],
+  promo:    ['promoOrders', 'nonPromoOrders', 'promoShare', 'promoGmv', 'nonPromoGmv', 'promoGmvShare', 'aovPromo', 'aovNonPromo',
+             'discounts', 'discPartner', 'discGlovo', 'partnerShare', 'costPerPromo', 'primeOrders', 'primeShare'],
+  ads:      ['adImpr', 'adClicks', 'adCtr', 'adOrders', 'adCvr', 'adGmv', 'adSpend', 'adPartner', 'adCredits', 'adCofin', 'roas', 'adNc', 'adReact'],
+  funnel:   ['fImpr', 'fVisits', 'fCtr', 'fAtc', 'fCheckout', 'fOrders', 'fCvr', 'fCart'],
+  ops:      ['cdt', 'prep', 'awtp', 'cdtp', 'wmi', 'notDelivered']
+};
+
+var TIER_METRICS = {
+  overview: ['orders', 'gmv', 'aov', 'ncStore'],
+  promo: ['promoOrders', 'promoShare', 'promoGmv', 'discPartner'],
+  ads: ['adImpr', 'adClicks', 'adOrders', 'adPartner', 'roas'],
+  funnel: ['fImpr', 'fVisits', 'fOrders', 'fCvr'],
+  ops: ['cdt', 'prep', 'cdtp', 'wmi']
+};
+
+/* =========================================================
+   INIT
+   ========================================================= */
+document.addEventListener('DOMContentLoaded', function() {
+  renderTabs();
+  document.querySelectorAll('.mode-btn').forEach(function(b) {
+    b.addEventListener('click', function() { setMode(b.dataset.mode); });
+  });
+  setMode('name');
+  document.getElementById('cmpMode').addEventListener('change', syncComparison);
+  ['curFrom', 'curTo'].forEach(function(id) { document.getElementById(id).addEventListener('change', syncComparison); });
+  applyPreset('l28');
+
+  setStatus('<span class="loading-spinner align-middle mr-2"></span>Loading partners…');
+  server('getAppInit', [], function(init) {
+    APP.init = init;
+    var dl = document.getElementById('partnersDatalist');
+    dl.innerHTML = init.partners.map(function(p) {
+      return '<option value="' + esc(p.name) + '">' + esc((p.segmentation || '') + ' · ' + NF0.format(p.orders90d) + ' orders / 90d') + '</option>';
+    }).join('');
+    document.getElementById('partnerInput').placeholder = 'Start typing… (e.g. KFC, McDonald\'s)';
+    document.getElementById('fxBadge').textContent = 'EUR/PLN ' + NF2.format(init.eurPln);
+    if (init.isAdmin) document.getElementById('settingsBtn').classList.remove('hidden');
+    setStatus(init.partners.length + ' active partners loaded.');
+  });
+});
+
+function server(fn, args, onOk, onErr) {
+  var fail = onErr || function(e) { setStatus('<span class="chip chip-err">Error</span> ' + esc(e && e.message ? e.message : e)); };
+  if (typeof google === 'undefined' || !google.script) {
+    // Podgląd lokalny bez Apps Script: dane przykładowe
+    setTimeout(function() { try { onOk(MOCK[fn].apply(null, args)); } catch (e) { fail(e); } }, 300);
+    return;
+  }
+  var r = google.script.run.withSuccessHandler(onOk).withFailureHandler(fail);
+  r[fn].apply(r, args);
+}
+
+function setStatus(html) { document.getElementById('statusLine').innerHTML = html; }
+
+function setMode(mode) {
+  APP.mode = mode;
+  document.querySelectorAll('.mode-btn').forEach(function(b) {
+    var on = b.dataset.mode === mode;
+    b.className = 'mode-btn px-3 py-1 rounded-full ' + (on ? 'bg-black text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200');
+  });
+  document.getElementById('nameInputWrap').classList.toggle('hidden', mode !== 'name');
+  document.getElementById('idsInputWrap').classList.toggle('hidden', mode === 'name');
+}
+
+/* =========================================================
+   DATES
+   ========================================================= */
+function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function parseIso(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+
+function applyPreset(p) {
+  var y = addDays(new Date(), -1); // wczoraj = ostatni pełny dzień
+  var from = y, to = y;
+  if (p === 'l7') from = addDays(y, -6);
+  if (p === 'l28') from = addDays(y, -27);
+  if (p === 'mtd') from = new Date(y.getFullYear(), y.getMonth(), 1);
+  if (p === 'lm') { from = new Date(y.getFullYear(), y.getMonth() - 1, 1); to = new Date(y.getFullYear(), y.getMonth(), 0); }
+  if (p === 'qtd') from = new Date(y.getFullYear(), Math.floor(y.getMonth() / 3) * 3, 1);
+  if (p === 'ytd') from = new Date(y.getFullYear(), 0, 1);
+  document.getElementById('curFrom').value = iso(from);
+  document.getElementById('curTo').value = iso(to);
+  syncComparison();
+}
+
+function syncComparison() {
+  var mode = document.getElementById('cmpMode').value;
+  var cf = document.getElementById('cmpFrom'), ct = document.getElementById('cmpTo');
+  cf.disabled = ct.disabled = mode !== 'custom';
+  if (mode !== 'prev') return;
+  var a = parseIso(document.getElementById('curFrom').value), b = parseIso(document.getElementById('curTo').value);
+  var len = Math.round((b - a) / 86400000) + 1;
+  cf.value = iso(addDays(a, -len));
+  ct.value = iso(addDays(a, -1));
+}
+
+/* =========================================================
+   RUN
+   ========================================================= */
+function runDeepDive(force) {
+  var values = APP.mode === 'name'
+    ? document.getElementById('partnerInput').value.split(',')
+    : (document.getElementById('idsInput').value.match(/[0-9]+/g) || []);
+  values = values.map(function(v) { return v.trim(); }).filter(Boolean);
+  if (!values.length) { setStatus('<span class="chip chip-warn">Missing</span> Pick a partner or paste IDs.'); return; }
+
+  var req = {
+    filterMode: APP.mode, values: values, forceRefresh: !!force,
+    curFrom: document.getElementById('curFrom').value, curTo: document.getElementById('curTo').value,
+    cmpFrom: document.getElementById('cmpFrom').value, cmpTo: document.getElementById('cmpTo').value
+  };
+  var btn = document.getElementById('runBtn');
+  btn.disabled = true; btn.textContent = '…';
+  setStatus('<span class="loading-spinner align-middle mr-2"></span>Querying BigQuery (5 sources in parallel)…');
+  server('getDeepDive', [req], function(res) {
+    btn.disabled = false; btn.textContent = 'RUN';
+    APP.data = res;
+    var errs = Object.keys(res.sections).filter(function(k) { return res.sections[k].error; });
+    setStatus('Done · ' + esc(values.join(', ')) + ' · ' + res.request.periods.current.from + ' → ' + res.request.periods.current.to +
+      ' vs ' + res.request.periods.comparison.from + ' → ' + res.request.periods.comparison.to +
+      (errs.length ? ' · <span class="chip chip-err">' + errs.length + ' source(s) failed</span>' : ''));
+    document.getElementById('emptyState').classList.add('hidden');
+    if (APP.tab === 'health') APP.tab = 'overview';
+    renderTabs(); renderTab();
+  }, function(e) {
+    btn.disabled = false; btn.textContent = 'RUN';
+    setStatus('<span class="chip chip-err">Error</span> ' + esc(e && e.message ? e.message : e));
+  });
+}
+
+/* =========================================================
+   TABS
+   ========================================================= */
+function renderTabs() {
+  document.getElementById('tabs').innerHTML = TABS.map(function(t) {
+    return '<button type="button" class="tab-btn ' + (t.id === APP.tab ? 'active' : '') + '" onclick="switchTab(\'' + t.id + '\')">' + t.label + '</button>';
+  }).join('');
+}
+function switchTab(id) { APP.tab = id; renderTabs(); renderTab(); }
+
+function destroyCharts() { APP.charts.forEach(function(c) { c.destroy(); }); APP.charts = []; }
+
+function renderTab() {
+  destroyCharts();
+  var body = document.getElementById('tabBody');
+  if (APP.tab === 'health') { document.getElementById('emptyState').classList.add('hidden'); renderHealth(body); return; }
+  if (!APP.data) { body.innerHTML = ''; document.getElementById('emptyState').classList.remove('hidden'); return; }
+  if (APP.tab === 'tiers') { renderTiers(body); return; }
+
+  var html = sourceBanner(TAB_METRICS[APP.tab]) +
+    '<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">' +
+    TAB_METRICS[APP.tab].map(kpiCard).join('') + '</div>';
+  var charts = chartSpecs(APP.tab);
+  if (charts.length) {
+    html += '<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-5">' + charts.map(function(c, i) {
+      return '<div class="glovo-card p-4"><div class="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">' + c.title +
+        '</div><div class="chart-box"><canvas id="chart' + i + '"></canvas></div></div>';
+    }).join('') + '</div>';
+  }
+  html += tierTable(TIER_METRICS[APP.tab], 'By city tier');
+  body.innerHTML = html;
+  charts.forEach(function(c, i) { drawDailyChart('chart' + i, c); });
+}
+
+/* =========================================================
+   DATA ACCESS
+   ========================================================= */
+function totalsFor(period, tier) {
+  var t = {};
+  Object.keys(APP.data.sections).forEach(function(src) {
+    var d = APP.data.sections[src].data;
+    var block = d ? (tier ? (d.tiers[period] || {})[tier] : d.totals[period]) : null;
+    t[src] = block || {};
+  });
+  return t;
+}
+
+function metricStatus(key, period) {
+  var order = { ok: 0, partial: 1, unavailable: 2, error: 3 };
+  var worst = 'ok', from = null;
+  M[key].src.forEach(function(src) {
+    var s = APP.data.sections[src];
+    var st = s.error ? 'error' : s.availability[period].status;
+    if (order[st] > order[worst]) { worst = st; from = s.availability[period].reliableFrom; }
+  });
+  return { status: worst, from: from };
+}
+
+function metricValue(key, period, tier) {
+  var st = metricStatus(key, period);
+  if (st.status === 'unavailable' || st.status === 'error') return { v: null, st: st };
+  var t = totalsFor(period, tier);
+  var v = null;
+  try { v = M[key].f(t); } catch (e) { v = null; }
+  return { v: (v === undefined ? null : v), st: st };
+}
+
+/* =========================================================
+   KPI CARDS
+   ========================================================= */
+function deltaHtml(cur, cmp, better, isRatio) {
+  if (cur === null || cmp === null || !isFinite(cur) || !isFinite(cmp) || cmp === 0) return '<span class="text-gray-400">–</span>';
+  var d = isRatio ? (cur - cmp) : (cur / cmp - 1);
+  var good = better === 'down' ? d < 0 : d > 0;
+  var txt = isRatio ? ((d >= 0 ? '+' : '') + NF2.format(d * 100) + ' pp') : ((d >= 0 ? '+' : '') + NF2.format(d * 100) + '%');
+  if (Math.abs(d) < 0.0005) return '<span class="text-gray-500">' + txt + '</span>';
+  return '<span class="' + (good ? 'delta-up' : 'delta-down') + '">' + (d > 0 ? '▲ ' : '▼ ') + txt + '</span>';
+}
+
+function kpiCard(key) {
+  var m = M[key];
+  var cur = metricValue(key, 'current'), cmp = metricValue(key, 'comparison');
+  var isRatio = m.fmt === 'pct';
+  if (cur.st.status === 'unavailable' || cur.st.status === 'error') {
+    return '<div class="kpi unavailable"><div class="text-[11px] font-semibold text-gray-500">' + m.label + '</div>' +
+      '<div class="value text-gray-300">n/a</div><div class="cmp">' + statusChip(cur.st) + '</div></div>';
+  }
+  var cmpTxt = (cmp.st.status === 'unavailable' || cmp.st.status === 'error')
+    ? statusChip(cmp.st) + ' comparison'
+    : 'vs ' + fmt(cmp.v, m.fmt) + ' · ' + deltaHtml(cur.v, cmp.v, m.better, isRatio) + (cmp.st.status === 'partial' ? ' ' + statusChip(cmp.st) : '');
+  return '<div class="kpi"' + (m.hint ? ' title="' + esc(m.hint) + '"' : '') + '>' +
+    '<div class="text-[11px] font-semibold text-gray-500 flex justify-between gap-2"><span>' + m.label + '</span>' +
+    (cur.st.status === 'partial' ? statusChip(cur.st) : '') + '</div>' +
+    '<div class="value">' + fmt(cur.v, m.fmt) + '</div><div class="cmp">' + cmpTxt + '</div></div>';
+}
+
+function statusChip(st) {
+  if (st.status === 'error') return '<span class="chip chip-err">query failed</span>';
+  if (st.status === 'unavailable') return '<span class="chip chip-off">no reliable data before ' + esc(st.from) + '</span>';
+  if (st.status === 'partial') return '<span class="chip chip-warn" title="Days before ' + esc(st.from) + ' are unreliable">partial</span>';
+  return '';
+}
+
+function sourceBanner(keys) {
+  var srcs = {};
+  keys.forEach(function(k) { M[k].src.forEach(function(s) { srcs[s] = true; }); });
+  var notes = Object.keys(srcs).map(function(s) {
+    var sec = APP.data.sections[s];
+    if (sec.error) return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: query failed: ' + esc(sec.error) + '</li>';
+    var a = sec.availability, bad = ['current', 'comparison'].filter(function(p) { return a[p].status !== 'ok'; });
+    if (!bad.length) return '';
+    return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: data before ' + esc(a[bad[0]].reliableFrom) +
+      ' is not reliable (' + bad.join(' & ') + ' period affected).</li>';
+  }).join('');
+  return notes ? '<div class="mb-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs p-3"><ul class="list-disc pl-4 space-y-1">' + notes + '</ul></div>' : '';
+}
+
+/* =========================================================
+   TIER TABLES
+   ========================================================= */
+function tierTable(keys, title) {
+  var tiers = APP.init ? APP.init.tiers : ['WARSAW', 'LARGE', 'MEDIUM', 'SMALL'];
+  var head = '<tr><th>Tier</th>' + keys.map(function(k) { return '<th>' + M[k].label + '</th><th>Δ</th>'; }).join('') + '</tr>';
+  var row = function(label, tier, cls) {
+    return '<tr class="' + (cls || '') + '"><td>' + label + '</td>' + keys.map(function(k) {
+      var c = metricValue(k, 'current', tier), p = metricValue(k, 'comparison', tier);
+      return '<td>' + fmt(c.v, M[k].fmt) + '</td><td>' + deltaHtml(c.v, p.v, M[k].better, M[k].fmt === 'pct') + '</td>';
+    }).join('') + '</tr>';
+  };
+  return '<div class="glovo-card p-4 mt-5"><div class="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">' + title +
+    '</div><div class="overflow-x-auto"><table class="dd">' + head +
+    tiers.map(function(t) { return row(t, t); }).join('') + row('Total', null, 'total') + '</table></div></div>';
+}
+
+function renderTiers(body) {
+  body.innerHTML = ['overview', 'promo', 'ads', 'funnel', 'ops'].map(function(t) {
+    return tierTable(TIER_METRICS[t], TABS.filter(function(x) { return x.id === t; })[0].label);
+  }).join('');
+}
+
+/* =========================================================
+   CHARTS (dzienne, okres porównawczy wyrównany do dnia okresu)
+   ========================================================= */
+function chartSpecs(tab) {
+  var sum = function(src, f) { return { src: src, f: f }; };
+  if (tab === 'overview') return [
+    { title: 'Orders per day', fmt: 'n', s: sum('orders', function(r) { return r.orders; }) },
+    { title: 'GMV per day', fmt: 'pln', s: sum('orders', function(r) { return r.gmv_pln; }) }
+  ];
+  if (tab === 'promo') return [
+    { title: '% promo orders per day', fmt: 'pct', s: sum('promo', function(r) { return div(r.promo_orders, r.promo_orders + r.non_promo_orders); }) },
+    { title: 'Promo discounts per day', fmt: 'pln', s: sum('promo', function(r) { return r.discounts_pln; }) }
+  ];
+  if (tab === 'ads') return [
+    { title: 'Partner ad investment per day', fmt: 'pln', s: sum('ads', function(r) { return r.partner_cost_pln; }) },
+    { title: 'ROAS per day', fmt: 'x', s: sum('ads', function(r) { return div(r.ad_gmv_pln, r.spend_pln); }) }
+  ];
+  if (tab === 'funnel') return [
+    { title: 'Store visits per day', fmt: 'n', s: sum('funnel', function(r) { return r.store_visits; }) },
+    { title: 'Visit → order per day', fmt: 'pct', s: sum('funnel', function(r) { return div(r.orders_created, r.store_visits); }) }
+  ];
+  if (tab === 'ops') return [
+    { title: 'Avg. delivery time per day', fmt: 'min', s: sum('ops', function(r) { return div(r.cdt_sum, r.cdt_n); }) },
+    { title: '% cancelled by partner per day', fmt: 'pct', s: sum('ops', function(r) { return div(r.cancelled_by_partner, r.all_orders); }) }
+  ];
+  return [];
+}
+
+function drawDailyChart(canvasId, spec) {
+  var sec = APP.data.sections[spec.s.src];
+  if (!sec.data) return;
+  var series = function(p) {
+    if (sec.availability[p].status === 'unavailable') return [];
+    var from = sec.availability[p].reliableFrom;
+    return (sec.data.daily[p] || []).map(function(r) { return { d: r.d, v: (from && r.d < from) ? null : spec.s.f(r) }; });
+  };
+  var cur = series('current'), cmp = series('comparison');
+  var labels = cur.map(function(r) { return r.d.slice(5); });
+  var c = new Chart(document.getElementById(canvasId), {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [
+        { label: 'Current', data: cur.map(function(r) { return r.v; }), borderColor: '#00A082', backgroundColor: 'rgba(0,160,130,.08)', fill: true, tension: .25, pointRadius: 0, borderWidth: 2 },
+        { label: 'Comparison (aligned by day)', data: cmp.slice(0, labels.length).map(function(r) { return r.v; }), borderColor: '#9ca3af', borderDash: [4, 4], tension: .25, pointRadius: 0, borderWidth: 1.5 }
+      ]
+    },
+    options: {
+      maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { boxWidth: 10, font: { size: 10 } } },
+        tooltip: { callbacks: { label: function(ctx) { return ctx.dataset.label + ': ' + fmt(ctx.parsed.y, spec.fmt); } } }
+      },
+      scales: {
+        x: { ticks: { maxTicksLimit: 10, font: { size: 10 } }, grid: { display: false } },
+        y: { ticks: { font: { size: 10 }, callback: function(v) { return fmt(v, spec.fmt === 'pln2' ? 'pln' : spec.fmt); } }, grid: { color: '#f3f4f6' } }
+      }
+    }
+  });
+  APP.charts.push(c);
+}
+
+/* =========================================================
+   DATA HEALTH
+   ========================================================= */
+var HEALTH_SRC = {
+  orders: 'orders', first_orders: null, promo: 'promo', ads: 'ads', funnel: 'funnel', ops: 'ops'
+};
+var HEALTH_LABELS = {
+  orders: 'Orders: order_descriptors_v3', first_orders: 'New customers: first_order_levels', promo: 'Promos OKR tracker',
+  ads: 'Ads: partner_daily_metrics', funnel: 'Perseus funnel (PL addresses)', ops: 'Northstar operations'
+};
+
+function renderHealth(body) {
+  var h = APP.health;
+  var top = '<div class="glovo-card p-5 mb-4 flex flex-wrap items-end gap-4">' +
+    '<div class="flex-1 min-w-[240px]"><div class="text-sm font-extrabold">Data Health: source audit</div>' +
+    '<div class="text-xs text-gray-500 mt-1">Monthly national (PL) totals per source table. Use it to see from when each table makes sense and whether sources agree. ' +
+    'Greyed rows are before the source\'s current "reliable from" date. Results are cached for 6 h.</div></div>' +
+    '<div><label class="block text-[11px] text-gray-500 mb-1">Since</label><input type="date" id="healthSince" value="' + (h ? h.since : '2024-07-01') + '" class="px-3 py-2 border rounded-lg text-sm"></div>' +
+    '<button type="button" onclick="runHealth(false)" class="glovo-yellow px-4 py-2.5 rounded-lg text-xs font-extrabold">RUN AUDIT</button>' +
+    '<button type="button" onclick="runHealth(true)" class="px-2 py-2 text-[10px] font-bold text-gray-500 hover:text-black">Refresh</button></div>';
+  if (!h) { body.innerHTML = top + '<div class="glovo-card p-8 text-center text-sm text-gray-500">Run the audit (scans whole-country data; may take a minute).</div>'; return; }
+
+  var html = top + reconChartBox() + Object.keys(HEALTH_LABELS).map(function(k) { return healthTable(k); }).join('') + columnsBox();
+  body.innerHTML = html;
+  drawReconChart();
+}
+
+function runHealth(force) {
+  var since = document.getElementById('healthSince').value;
+  setStatus('<span class="loading-spinner align-middle mr-2"></span>Auditing source tables…');
+  server('getDataHealth', [since, !!force], function(res) {
+    APP.health = res;
+    if (APP.init) APP.init.sources = res.sources;
+    setStatus('Audit generated ' + new Date(res.generatedAt).toLocaleString('pl-PL') +
+      (Object.keys(res.errors).length ? ' · <span class="chip chip-err">' + Object.keys(res.errors).length + ' failed</span>' : ''));
+    renderTab();
+  });
+}
+
+function healthTable(key) {
+  var h = APP.health;
+  if (h.errors[key]) return '<div class="glovo-card p-4 mb-4"><div class="text-xs font-bold mb-1">' + HEALTH_LABELS[key] + '</div><span class="chip chip-err">failed</span> <span class="text-xs">' + esc(h.errors[key]) + '</span></div>';
+  var rows = h.results[key] || [];
+  if (!rows.length) return '';
+  var cols = Object.keys(rows[0]).filter(function(c) { return c !== 'month'; });
+  var srcKey = HEALTH_SRC[key];
+  var from = srcKey && h.sources[srcKey] ? h.sources[srcKey].reliableFrom : null;
+  var now = new Date();
+  var body = rows.map(function(r) {
+    var y = +r.month.slice(0, 4), m = +r.month.slice(5, 7);
+    var daysInMonth = new Date(y, m, 0).getDate();
+    var isCurrentMonth = y === now.getFullYear() && m === now.getMonth() + 1;
+    var cls = [];
+    if (from && r.month + '-31' < from) cls.push('unreliable');
+    if (r.days !== undefined && r.days < daysInMonth && !isCurrentMonth) cls.push('incomplete');
+    return '<tr class="' + cls.join(' ') + '"><td>' + r.month + '</td>' + cols.map(function(c) {
+      var v = r[c];
+      return '<td>' + (typeof v === 'number' ? (Math.abs(v) < 100 && v % 1 ? NF2.format(v) : NF0.format(v)) : esc(v)) + '</td>';
+    }).join('') + '</tr>';
+  }).join('');
+  return '<div class="glovo-card p-4 mb-4"><div class="flex justify-between items-center mb-2"><div class="text-xs font-bold uppercase tracking-wider text-gray-700">' +
+    HEALTH_LABELS[key] + '</div>' + (srcKey ? '<span class="text-[11px] text-gray-500">reliable from: <b>' + esc(from || 'whole history') + '</b></span>' : '') +
+    '</div><div class="overflow-x-auto max-h-[360px]"><table class="dd"><tr><th>Month</th>' + cols.map(function(c) { return '<th>' + esc(c) + '</th>'; }).join('') +
+    '</tr>' + body + '</table></div></div>';
+}
+
+function reconChartBox() {
+  return '<div class="glovo-card p-4 mb-4"><div class="text-xs font-bold uppercase tracking-wider text-gray-700">Orders per month: do the sources agree?</div>' +
+    '<div class="text-[11px] text-gray-500 mb-2">In a healthy month the lines sit close together. Where one source drops or spikes away from the others, that source is broken for that month.</div>' +
+    '<div class="chart-box" style="height:300px"><canvas id="reconChart"></canvas></div></div>';
+}
+
+function drawReconChart() {
+  var r = APP.health.results;
+  var months = {};
+  var put = function(src, field) { (r[src] || []).forEach(function(x) { months[x.month] = months[x.month] || {}; months[x.month][src] = x[field]; }); };
+  put('orders', 'delivered_orders'); put('promo', 'total_orders'); put('funnel', 'orders_created'); put('ops', 'delivered_orders'); put('ads', 'ad_orders');
+  var labels = Object.keys(months).sort();
+  var ds = [
+    ['orders', 'order_descriptors (delivered)', '#111827'], ['promo', 'Promos OKR (total_orders)', '#00A082'],
+    ['ops', 'Northstar (delivered)', '#2563eb'], ['funnel', 'Perseus (orders created)', '#d97706'], ['ads', 'Ads (attributed orders)', '#a855f7']
+  ].map(function(d) {
+    return { label: d[1], data: labels.map(function(m) { return months[m][d[0]] === undefined ? null : months[m][d[0]]; }), borderColor: d[2], backgroundColor: d[2], tension: .2, pointRadius: 2, borderWidth: 2 };
+  });
+  APP.charts.push(new Chart(document.getElementById('reconChart'), {
+    type: 'line', data: { labels: labels, datasets: ds },
+    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { labels: { boxWidth: 10, font: { size: 10 } } }, tooltip: { callbacks: { label: function(c) { return c.dataset.label + ': ' + fmt(c.parsed.y, 'n'); } } } },
+      scales: { x: { ticks: { font: { size: 10 } }, grid: { display: false } }, y: { ticks: { font: { size: 10 }, callback: function(v) { return fmt(v, 'n'); } }, grid: { color: '#f3f4f6' } } } }
+  }));
+}
+
+function columnsBox() {
+  var rows = APP.health.results.columns || [];
+  if (!rows.length) return '';
+  var byTable = {};
+  rows.forEach(function(r) { (byTable[r.table_name] = byTable[r.table_name] || []).push(r.column_name + ' <span class="text-gray-400">' + esc(r.data_type) + '</span>'); });
+  return '<div class="glovo-card p-4 mb-4"><div class="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">Table schemas</div>' +
+    '<div class="text-[11px] text-gray-500 mb-2">Look here for PLN/local-currency columns (to replace the EUR rate) and session-based Perseus metrics.</div>' +
+    Object.keys(byTable).map(function(t) {
+      return '<details class="mb-1"><summary class="text-xs font-semibold cursor-pointer">' + esc(t) + ' (' + byTable[t].length + ')</summary>' +
+        '<div class="text-[11px] columns-1 sm:columns-2 lg:columns-3 mt-1 pl-3">' + byTable[t].map(function(c) { return '<div>' + c + '</div>'; }).join('') + '</div></details>';
+    }).join('') + '</div>';
+}
+
+/* =========================================================
+   SETTINGS (admin)
+   ========================================================= */
+function openSettings() {
+  var s = APP.init.sources;
+  document.getElementById('fxInput').value = APP.init.eurPln;
+  document.getElementById('reliableInputs').innerHTML = Object.keys(s).map(function(k) {
+    return '<div class="flex items-center gap-2"><span class="text-xs w-1/2">' + esc(s[k].label) + '<br><span class="text-[10px] text-gray-400">default: ' + esc(s[k].defaultReliableFrom || 'whole history') + '</span></span>' +
+      '<input data-src="' + k + '" class="rel-input w-1/2 px-2 py-1 border rounded text-xs" placeholder="YYYY-MM-DD / none" value="' + esc(s[k].reliableFrom === s[k].defaultReliableFrom ? '' : (s[k].reliableFrom || 'none')) + '"></div>';
+  }).join('');
+  document.getElementById('settingsModal').classList.remove('hidden');
+}
+function closeSettings() { document.getElementById('settingsModal').classList.add('hidden'); }
+function saveSettingsUi() {
+  var rel = {};
+  document.querySelectorAll('.rel-input').forEach(function(i) { rel[i.dataset.src] = i.value.trim(); });
+  server('saveSettings', [{ eurPln: document.getElementById('fxInput').value, reliableFrom: rel }], function(res) {
+    APP.init.sources = res.sources; APP.init.eurPln = res.eurPln;
+    document.getElementById('fxBadge').textContent = 'EUR/PLN ' + NF2.format(res.eurPln);
+    closeSettings();
+    setStatus('Settings saved. Hit RUN to recalculate.');
+  });
+}
+
+/* =========================================================
+   MOCK: tylko do podglądu poza Apps Script (lokalnie)
+   ========================================================= */
+var MOCK = (function() {
+  var tiers = ['WARSAW', 'LARGE', 'MEDIUM', 'SMALL'];
+  var srcs = { orders: '2026-01-01', promo: null, ads: '2026-01-01', funnel: '2026-01-01', ops: '2026-01-01' };
+  function rnd(seed) { var x = Math.sin(seed) * 10000; return x - Math.floor(x); }
+  function days(from, to) { var out = [], d = parseIso(from); while (iso(d) <= to) { out.push(iso(d)); d = addDays(d, 1); } return out; }
+  function build(req) {
+    var per = { current: [req.curFrom, req.curTo], comparison: [req.cmpFrom, req.cmpTo] };
+    var gen = function(src, mk) {
+      var data = { totals: {}, tiers: {}, daily: {} };
+      Object.keys(per).forEach(function(p) {
+        data.totals[p] = {}; data.tiers[p] = {}; data.daily[p] = [];
+        days(per[p][0], per[p][1]).forEach(function(d, i) {
+          var dayRow = { d: d };
+          tiers.forEach(function(t, ti) {
+            var w = [1, 1.6, 1, .5][ti] * (p === 'current' ? 1.08 : 1) * (1 + .25 * Math.sin(i / 1.1)) * (0.9 + .2 * rnd(i * 7 + ti));
+            var r = mk(w);
+            data.tiers[p][t] = data.tiers[p][t] || {};
+            Object.keys(r).forEach(function(k) {
+              dayRow[k] = (dayRow[k] || 0) + r[k];
+              data.tiers[p][t][k] = (data.tiers[p][t][k] || 0) + r[k];
+              data.totals[p][k] = (data.totals[p][k] || 0) + r[k];
+            });
+          });
+          data.daily[p].push(dayRow);
+        });
+      });
+      return data;
+    };
+    var sections = {
+      orders: gen('orders', function(w) { var o = 380 * w; return { orders: o, not_delivered_orders: o * .03, gmv_pln: o * 81, nc_store: o * .14, nc_glovo: o * .03, prime_orders: o * .26 }; }),
+      promo: gen('promo', function(w) { var o = 380 * w; return { total_orders: o, promo_orders: o * .27, non_promo_orders: o * .73, gmv_promo_eur: o * .27 * 16, gmv_non_promo_eur: o * .73 * 18.5, discounts_eur: o * .27 * 3.4, discounts_partner_eur: o * .27 * 3.3, discounts_glovo_eur: o * .27 * .1, dh_gmv_eur: o * 19 }; }),
+      ads: gen('ads', function(w) { var i = 21000 * w; return { impressions: i, clicks: i * .034, ad_orders: i * .0076, ad_gmv_eur: i * .0076 * 18, spend_eur: i * .0088, credits_eur: i * .0013, partner_cost_eur: i * .0075, new_customers: i * .002, reactivated_customers: i * .0011 }; }),
+      funnel: gen('funnel', function(w) { var i = 56000 * w; return { impressions: i, store_visits: i * .042, add_to_cart: i * .022, checkouts: i * .02, orders_created: i * .0079 }; }),
+      ops: gen('ops', function(w) { var o = 390 * w; return { all_orders: o, delivered_orders: o * .97, cancelled_by_partner: o * .006, wmi_orders: o * .018, awtp_sum: o * 2.7, awtp_n: o, cdt_sum: o * 33, cdt_n: o, prep_sum: o * 18.5, prep_n: o }; })
+    };
+    var out = { request: { filterMode: req.filterMode, values: req.values, periods: { current: { from: req.curFrom, to: req.curTo }, comparison: { from: req.cmpFrom, to: req.cmpTo } } }, generatedAt: new Date().toISOString(), sections: {}, eurPln: 4.25 };
+    Object.keys(sections).forEach(function(k) {
+      var av = {};
+      ['current', 'comparison'].forEach(function(p) {
+        var f = srcs[k], pr = out.request.periods[p];
+        av[p] = { status: f && pr.to < f ? 'unavailable' : (f && pr.from < f ? 'partial' : 'ok'), reliableFrom: f };
+      });
+      var conv = function(o) { Object.keys(o).forEach(function(x) { if (typeof o[x] === 'number' && /_eur$/.test(x)) o[x.replace(/_eur$/, '_pln')] = o[x] * 4.25; else if (o[x] && typeof o[x] === 'object') conv(o[x]); }); };
+      conv(sections[k]);
+      out.sections[k] = { availability: av, error: null, data: sections[k] };
+    });
+    return out;
+  }
+  function health(since) {
+    var months = [], d = parseIso(since);
+    while (d < new Date()) { months.push(iso(d).slice(0, 7)); d = new Date(d.getFullYear(), d.getMonth() + 1, 1); }
+    var res = { orders: [], promo: [], ads: [], funnel: [], ops: [], first_orders: [], columns: [{ table_name: 'perseus_store_metrics__store_address_metrics', column_name: 'count_events_store_impression', data_type: 'INT64' }] };
+    months.forEach(function(m, i) {
+      var base = 2.1e6 * (1 + i * .01), junk = m < '2026-01';
+      res.orders.push({ month: m, days: 30, first_day: m + '-01', row_count: base * 1.05, delivered_orders: junk ? base * (0.4 + rnd(i) * .5) : base, gmv_pln: base * 80 });
+      res.promo.push({ month: m, days: 30, first_day: m + '-01', row_count: 9e5, total_orders: base, promo_orders: base * .25, dh_gmv_eur: base * 19, discounts_eur: base * .9 });
+      res.ops.push({ month: m, days: 30, first_day: m + '-01', row_count: base, delivered_orders: junk ? base * .7 : base * .99, avg_cdt: 33, avg_prep: 18, null_awtp: 1000 });
+      if (m >= '2025-11') res.funnel.push({ month: m, days: 30, first_day: m + '-01', row_count: 3e5, addresses: 21000, impressions: base * 130, store_visits: base * 5.4, orders_created: base * 1.01 });
+      if (m >= '2025-09') res.ads.push({ month: m, days: 30, first_day: m + '-01', first_day_with_impressions: m >= '2026-01' ? m + '-01' : null, row_count: 4e4, chains: 900, impressions: m >= '2026-01' ? 9e7 : 0, clicks: m >= '2026-01' ? 3e6 : 0, rows_without_impressions: m >= '2026-01' ? 10 : 4e4, ad_orders: base * .09, spend_eur: 9e5, partner_cost_eur: 7.8e5 });
+    });
+    return { since: since, generatedAt: new Date().toISOString(), results: res, errors: {}, sources: MOCK.getAppInit().sources };
+  }
+  return {
+    getAppInit: function() {
+      var s = {};
+      Object.keys(srcs).forEach(function(k) { s[k] = { label: k, table: k, reliableFrom: srcs[k], defaultReliableFrom: srcs[k] }; });
+      s.orders.label = 'Orders & customers'; s.promo.label = 'Promotions (Promos OKR tracker)'; s.ads.label = 'Ads (campaign performance)'; s.funnel.label = 'Funnel (Perseus)'; s.ops.label = 'Operations (Northstar)';
+      return { partners: [{ name: 'Pizza Hut', segmentation: 'Key Account', orders90d: 41000, addresses: 120 }, { name: 'KFC', segmentation: 'Key Account', orders90d: 150000, addresses: 300 }], sources: s, eurPln: 4.25, isAdmin: true, tiers: tiers };
+    },
+    getDeepDive: build,
+    getDataHealth: health,
+    saveSettings: function(x) { return { sources: MOCK.getAppInit().sources, eurPln: parseFloat(x.eurPln) || 4.25 }; }
+  };
+})();
+</script>
+</body>
+</html>

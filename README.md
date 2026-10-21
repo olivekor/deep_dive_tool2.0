@@ -1,0 +1,70 @@
+# Deep Dive 2.0
+
+Web app (Google Apps Script + BigQuery) to replace the old "Automated Deep Dive per Partner" sheet.
+Same setup as Promo Log 2.0: `doGet` serves `Index.html`, and the server reads BigQuery through the
+Advanced Service in the `dhub-glovo` project.
+
+## What it shows
+
+Pick a partner (name, Store ID or Store Address ID), a current period and a comparison period.
+
+| Tab | Source table | Metrics |
+|---|---|---|
+| Overview | all | orders, GMV, AOV, GMV net of promo, new customers, % promo, % Prime, partner ad investment, ROAS, CVR, delivery time |
+| Promo & Prime | `promos_okr__promos_okr_tracker_v2`, `order_descriptors_v3` | promo / non-promo orders and GMV, discounts (partner / Glovo), cost per promo order, Prime |
+| Ads | `ads_campaign_performance__partner_daily_metrics` | impressions, clicks, CTR, ad orders, CVR, ad GMV, spend, credits, partner investment, ROAS, new / reactivated customers |
+| Funnel | `perseus_store_metrics__store_address_metrics` | impressions → visits → cart → checkout → order |
+| Operations | `vendor_northstar_metrics_order_level_join` | delivery time, prep time, AWTP, % cancelled by partner, % WMI |
+| By City Tier | all | the same metrics split into WARSAW / LARGE / MEDIUM / SMALL |
+| Data Health | all | monthly audit of every source table (see below) |
+
+Every tab shows a daily chart (comparison aligned by day) and a tier table.
+
+## What changed vs the old sheet
+
+- **Bad data is not shown as real numbers.** Each source has a `reliableFrom` date in `Config.gs`.
+  The old Delta tables (orders, first orders, ads, Perseus, Northstar) default to `2026-01-01`, since
+  their 2025 data is junk. Promos OKR is trusted for its whole history. If a period falls before that
+  date, the KPI shows "n/a". If it only partly overlaps, the KPI gets a "partial" warning. "Same period
+  last year" is disabled until we have reliable 2025 data.
+- **EUR vs PLN.** The ads and promo tables only store EUR, and the old sheet showed those amounts as
+  if they were PLN. The app now converts them with one EUR→PLN rate, which an admin sets in Settings.
+- **Fixed periods.** In the old sheet the YoY column was empty whenever Comparison = LY. Promo data
+  was also lost on the join, because it was joined on 5 keys at once.
+- **Only delivered orders.** Prime and new-customer counts used to include cancelled orders.
+- **New metric: GMV net of promo**, which is GMV minus Promotool discounts.
+- **Faster.** The 5 queries run in parallel and the results are cached for 1 h.
+
+## Data Health: auditing the tables
+
+The **Data Health** tab, or `sql/data_audit.sql` in the BigQuery console, shows for each table and each month:
+
+- row count, number of days with data, and the first day with data;
+- the main sums, e.g. for ads: impressions and clicks, rows without impressions, and the first day with impressions;
+- a chart of orders per month from 5 sources side by side. Where one line drifts away from the
+  others, that source is broken for that month;
+- the column list of every table, to look for PLN columns and session-based Perseus metrics.
+
+Once we know from when each table makes sense, an admin enters those dates in **Settings**. They are
+stored in Script Properties, so no deploy is needed. The same goes for the EUR→PLN rate.
+
+## Deploy
+
+1. Create a new Apps Script project (standalone, or bound to a sheet).
+2. Copy in `Code.gs`, `Config.gs`, `BigQuery.gs`, `Queries.gs`, `DataHealth.gs` and `Index.html`
+   (or use `clasp push`), plus `appsscript.json`. To see the manifest: Project Settings → Show "appsscript.json".
+3. Services → add **BigQuery API** (v2). It is already declared in the manifest.
+4. Deploy → New deployment → Web app. It runs as *User accessing the web app* (that user's BQ access) and is open to anyone in the domain.
+5. Admins are listed in `DD_ADMIN_EMAILS` (`Config.gs`).
+
+## Local preview
+
+`Index.html` opened directly in a browser (outside Apps Script) uses built-in mock data
+(`MOCK` at the end of the file). Use it to check the layout without BigQuery. The numbers are fake.
+
+## Open questions
+
+- Are there PLN columns in the ads and promo tables? If so, we drop the rate and use them directly.
+- Perseus: `count_events_*` counts events, not unique sessions, which is why impressions are higher than in the Perseus dashboard. We need to find a session-based metric in the schema.
+- When exactly do the ads impressions / clicks start in 2026? Check `first_day_with_impressions` in Data Health.
+- Promo orders vs Growth Promos OKR: which filters does that Looker use?

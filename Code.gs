@@ -1,0 +1,243 @@
+/**
+ * Deep Dive Tool 2.0: główny punkt wejścia aplikacji webowej
+ */
+function doGet() {
+  return HtmlService.createTemplateFromFile('Index')
+      .evaluate()
+      .setTitle('Deep Dive 2.0')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/**
+ * Dane startowe dla UI: lista partnerów, konfiguracja źródeł, kurs, tryb admina.
+ */
+function getAppInit() {
+  return {
+    partners: getPartnerList_(),
+    sources: getSourcesConfig(),
+    eurPln: getEurPln_(),
+    isAdmin: isAdmin_(),
+    tiers: DD_TIER_ORDER
+  };
+}
+
+function getPartnerList_() {
+  var cache = CacheService.getScriptCache();
+  var cached = cacheGetLarge_(cache, 'partners_v1');
+  if (cached) return cached;
+
+  var run = bqRunAll_({
+    partners: { sql: partnerListQuery_(), params: [bqParam_('country', 'STRING', DD_COUNTRY)] }
+  });
+  if (run.errors.partners) throw new Error('Partner list: ' + run.errors.partners);
+  var list = run.results.partners.map(function(r) {
+    return { name: r.store_name, segmentation: r.segmentation, orders90d: r.orders_90d, addresses: r.addresses };
+  });
+  cachePutLarge_(cache, 'partners_v1', list, 21600);
+  return list;
+}
+
+function getSourcesConfig() {
+  var out = {};
+  Object.keys(DD_SOURCES).forEach(function(key) {
+    out[key] = {
+      label: DD_SOURCES[key].label,
+      table: DD_SOURCES[key].table,
+      reliableFrom: getReliableFrom_(key),
+      defaultReliableFrom: DD_SOURCES[key].reliableFrom
+    };
+  });
+  return out;
+}
+
+/**
+ * Główne zapytanie Deep Dive.
+ * req = {filterMode: 'name'|'store_id'|'address_id', values: [..],
+ *        curFrom, curTo, cmpFrom, cmpTo: 'YYYY-MM-DD', forceRefresh: bool}
+ */
+function getDeepDive(req) {
+  validateRequest_(req);
+  var values = req.values.map(function(v) { return String(v).trim(); }).filter(String);
+
+  var cache = CacheService.getScriptCache();
+  var cacheKey = 'dd_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(
+    Utilities.DigestAlgorithm.MD5,
+    JSON.stringify([req.filterMode, values, req.curFrom, req.curTo, req.cmpFrom, req.cmpTo])));
+  if (!req.forceRefresh) {
+    var cached = cacheGetLarge_(cache, cacheKey);
+    if (cached) return withCurrency_(cached);
+  }
+
+  var params = [
+    bqParam_('country', 'STRING', DD_COUNTRY),
+    bqParam_('cur_from', 'DATE', req.curFrom),
+    bqParam_('cur_to', 'DATE', req.curTo),
+    bqParam_('cmp_from', 'DATE', req.cmpFrom),
+    bqParam_('cmp_to', 'DATE', req.cmpTo),
+    bqParam_('filter_mode', 'STRING', req.filterMode),
+    bqParam_('filter_values', 'STRING', values, true)
+  ];
+
+  var run = bqRunAll_({
+    orders: { sql: ordersQuery_(), params: params },
+    promo: { sql: promoQuery_(), params: params },
+    ads: { sql: adsQuery_(), params: params },
+    funnel: { sql: funnelQuery_(), params: params },
+    ops: { sql: opsQuery_(), params: params }
+  });
+
+  var periods = {
+    current: { from: req.curFrom, to: req.curTo },
+    comparison: { from: req.cmpFrom, to: req.cmpTo }
+  };
+
+  var sections = {};
+  Object.keys(DD_SOURCES).forEach(function(key) {
+    sections[key] = {
+      availability: availability_(key, periods),
+      error: run.errors[key] || null,
+      data: run.results[key] ? aggregate_(run.results[key]) : null
+    };
+  });
+
+  var out = {
+    request: { filterMode: req.filterMode, values: values, periods: periods },
+    generatedAt: new Date().toISOString(),
+    sections: sections
+  };
+  cachePutLarge_(cache, cacheKey, out, 3600);
+  return withCurrency_(out);
+}
+
+function validateRequest_(req) {
+  if (!req) throw new Error('Missing request.');
+  if (['name', 'store_id', 'address_id'].indexOf(req.filterMode) === -1) throw new Error('Invalid filter mode.');
+  if (!req.values || !req.values.length) throw new Error('Select a partner or paste IDs.');
+  ['curFrom', 'curTo', 'cmpFrom', 'cmpTo'].forEach(function(k) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(req[k] || '')) throw new Error('Invalid date: ' + k);
+  });
+  if (req.curFrom > req.curTo || req.cmpFrom > req.cmpTo) throw new Error('"From" date is after "To" date.');
+}
+
+/**
+ * Czy dane źródła są wiarygodne w danym okresie:
+ * 'ok' | 'partial' (okres zaczyna się przed reliableFrom) | 'unavailable' (cały okres przed).
+ */
+function availability_(key, periods) {
+  var from = getReliableFrom_(key);
+  var out = {};
+  Object.keys(periods).forEach(function(p) {
+    var per = periods[p];
+    var status = 'ok';
+    if (from && per.to < from) status = 'unavailable';
+    else if (from && per.from < from) status = 'partial';
+    out[p] = { status: status, reliableFrom: from };
+  });
+  return out;
+}
+
+/**
+ * Wiersze dzienne (period, d, tier, metryki...) -> sumy per okres, per tier i serie dzienne.
+ */
+function aggregate_(rows) {
+  var totals = {}, tiers = {}, daily = {};
+  var add = function(target, row) {
+    Object.keys(row).forEach(function(k) {
+      if (k === 'period' || k === 'd' || k === 'tier') return;
+      if (typeof row[k] !== 'number') return;
+      target[k] = (target[k] || 0) + row[k];
+    });
+  };
+  rows.forEach(function(r) {
+    var p = r.period;
+    totals[p] = totals[p] || {};
+    tiers[p] = tiers[p] || {};
+    tiers[p][r.tier] = tiers[p][r.tier] || {};
+    daily[p] = daily[p] || {};
+    daily[p][r.d] = daily[p][r.d] || { d: r.d };
+    add(totals[p], r);
+    add(tiers[p][r.tier], r);
+    add(daily[p][r.d], r);
+  });
+  Object.keys(daily).forEach(function(p) {
+    daily[p] = Object.keys(daily[p]).sort().map(function(d) { return daily[p][d]; });
+  });
+  return { totals: totals, tiers: tiers, daily: daily };
+}
+
+/**
+ * Dla każdego pola *_eur dopisuje *_pln wg bieżącego kursu (kurs nie siedzi w cache).
+ */
+function withCurrency_(out) {
+  var fx = getEurPln_();
+  var convert = function(obj) {
+    if (!obj || typeof obj !== 'object') return;
+    if (Array.isArray(obj)) { obj.forEach(convert); return; }
+    Object.keys(obj).forEach(function(k) {
+      var v = obj[k];
+      if (typeof v === 'number' && /_eur$/.test(k)) obj[k.replace(/_eur$/, '_pln')] = v * fx;
+      else if (v && typeof v === 'object') convert(v);
+    });
+  };
+  Object.keys(out.sections || {}).forEach(function(k) { convert(out.sections[k].data); });
+  out.eurPln = fx;
+  return out;
+}
+
+/**
+ * Ustawienia (tylko admin): kurs EUR/PLN i daty reliableFrom per źródło.
+ * settings = {eurPln: 4.27, reliableFrom: {ads: '2026-01-15', promo: 'none', ...}}
+ */
+function saveSettings(settings) {
+  if (!isAdmin_()) throw new Error('Only admins can change settings.');
+  var props = PropertiesService.getScriptProperties();
+  if (settings.eurPln !== undefined && settings.eurPln !== '') {
+    var fx = parseFloat(settings.eurPln);
+    if (isNaN(fx) || fx < 3 || fx > 6) throw new Error('EUR/PLN looks wrong: ' + settings.eurPln);
+    props.setProperty('EUR_PLN', String(fx));
+  }
+  Object.keys(settings.reliableFrom || {}).forEach(function(key) {
+    if (!DD_SOURCES[key]) return;
+    var v = settings.reliableFrom[key];
+    if (v === '' || v === null) props.deleteProperty('RELIABLE_FROM_' + key);
+    else if (v === 'none' || /^\d{4}-\d{2}-\d{2}$/.test(v)) props.setProperty('RELIABLE_FROM_' + key, v);
+    else throw new Error('Invalid date for ' + key + ': ' + v);
+  });
+  return { sources: getSourcesConfig(), eurPln: getEurPln_() };
+}
+
+/**
+ * CacheService ma limit 100 KB na klucz: dzielimy JSON na kawałki.
+ */
+function cachePutLarge_(cache, key, obj, ttl) {
+  try {
+    var json = JSON.stringify(obj);
+    var size = 90000;
+    var n = Math.ceil(json.length / size);
+    if (n > 50) return;
+    var map = {};
+    map[key] = String(n);
+    for (var i = 0; i < n; i++) map[key + '_' + i] = json.substr(i * size, size);
+    cache.putAll(map, ttl);
+  } catch (e) {
+    // cache jest tylko optymalizacją
+  }
+}
+
+function cacheGetLarge_(cache, key) {
+  try {
+    var n = parseInt(cache.get(key), 10);
+    if (!n) return null;
+    var keys = [];
+    for (var i = 0; i < n; i++) keys.push(key + '_' + i);
+    var parts = cache.getAll(keys);
+    var json = '';
+    for (var j = 0; j < n; j++) {
+      if (parts[keys[j]] === undefined) return null;
+      json += parts[keys[j]];
+    }
+    return JSON.parse(json);
+  } catch (e) {
+    return null;
+  }
+}
