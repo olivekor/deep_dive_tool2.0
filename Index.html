@@ -118,7 +118,7 @@
     <div class="side-foot mt-auto pb-5 px-2 space-y-3">
       <div class="rounded-2xl p-3 text-[11px]" style="background:var(--canvas)">
         <div class="font-bold">EUR → PLN</div>
-        <div class="text-[color:var(--muted)] mt-0.5">Ads & promo amounts converted at <b id="fxBadge" class="text-[color:var(--ink)]">–</b></div>
+        <div class="text-[color:var(--muted)] mt-0.5">Ads & promo amounts (stored in EUR) converted at the daily rate from orders. <span id="fxBadge"></span></div>
         <button id="settingsBtn" type="button" onclick="openSettings()" class="hidden mt-2 font-bold underline underline-offset-2">Settings</button>
       </div>
       <div class="text-[10px] text-[color:var(--muted)] leading-relaxed">Questions or something looks off?<br>Contact <b class="text-[color:var(--ink)]">Oliwia Korobczyc</b>.</div>
@@ -164,13 +164,13 @@
         <div class="flex flex-col gap-1.5">
           <select id="cmpMode" class="field py-1 text-[11px] font-bold">
             <option value="prev">vs previous period</option>
+            <option value="yoy">vs same period last year</option>
             <option value="custom">vs custom dates</option>
-            <option value="yoy" disabled>vs last year (no reliable 2025 data)</option>
           </select>
           <div class="flex items-center gap-1.5">
-            <input type="date" id="cmpFrom" class="field min-w-0" disabled>
+            <input type="date" id="cmpFrom" class="field min-w-0" title="Suggested automatically; edit to set your own">
             <span class="text-[color:var(--muted)] text-xs">→</span>
-            <input type="date" id="cmpTo" class="field min-w-0" disabled>
+            <input type="date" id="cmpTo" class="field min-w-0" title="Suggested automatically; edit to set your own">
           </div>
         </div>
 
@@ -205,7 +205,7 @@
       <button type="button" onclick="closeSettings()" class="text-[color:var(--muted)] hover:text-black text-xl leading-none">×</button>
     </div>
     <div>
-      <label class="block text-xs font-semibold text-[color:var(--muted)] mb-1">EUR → PLN rate (ads & promo amounts are stored in EUR)</label>
+      <label class="block text-xs font-semibold text-[color:var(--muted)] mb-1">Fallback EUR → PLN rate (used only for days without a daily rate from orders)</label>
       <input id="fxInput" type="number" step="0.0001" class="field w-full">
     </div>
     <div>
@@ -223,7 +223,7 @@
 /* =========================================================
    STATE
    ========================================================= */
-var APP = { init: null, data: null, health: null, mode: 'name', tab: 'overview', charts: [] };
+var APP = { init: null, data: null, health: null, mode: 'name', tab: 'overview', charts: [], presetShift: null };
 
 var ICONS = {
   overview: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 4v4h6V4zM4 20h6v-3H4z"/>',
@@ -267,10 +267,9 @@ function esc(s) { return String(s === null || s === undefined ? '' : s).replace(
    ========================================================= */
 var M = {
   orders:        { label: 'Orders (delivered)', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.orders; } },
-  gmv:           { label: 'GMV', src: ['orders'], fmt: 'pln', f: function(t) { return t.orders.gmv_pln; } },
-  aov:           { label: 'AOV', src: ['orders'], fmt: 'pln2', f: function(t) { return div(t.orders.gmv_pln, t.orders.orders); } },
+  gmv:           { label: 'GMV (effective)', src: ['orders'], fmt: 'pln', hint: 'Paid by customers, after discounts (order_total_effective_purchase_local)', f: function(t) { return t.orders.gmv_pln; } },
+  aov:           { label: 'AOV (effective)', src: ['orders'], fmt: 'pln2', f: function(t) { return div(t.orders.gmv_pln, t.orders.orders); } },
   basket:        { label: 'Basket value (before discounts)', src: ['orders'], fmt: 'pln', hint: 'order_total_purchase_local', f: function(t) { return t.orders.basket_pln; } },
-  gmvNet:        { label: 'GMV net of promo', src: ['orders', 'promo'], fmt: 'pln', hint: 'GMV − Promotool discounts', f: function(t) { return t.orders.gmv_pln - (t.promo.discounts_pln || 0); } },
   ncStore:       { label: 'New customers (brand)', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_store; } },
   ncGlovo:       { label: 'New to Glovo', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_glovo; } },
   notDelivered:  { label: 'Not delivered orders', src: ['orders'], fmt: 'n', better: 'down', f: function(t) { return t.orders.not_delivered_orders; } },
@@ -322,7 +321,7 @@ var M = {
 };
 
 var TAB_METRICS = {
-  overview: ['orders', 'gmv', 'aov', 'gmvNet', 'ncStore', 'ncGlovo', 'promoShare', 'primeShare', 'adPartner', 'roas', 'fCvr', 'cdt'],
+  overview: ['orders', 'gmv', 'aov', 'basket', 'ncStore', 'ncGlovo', 'promoShare', 'primeShare', 'adPartner', 'roas', 'fCvr', 'cdt'],
   promo:    ['promoOrders', 'nonPromoOrders', 'promoShare', 'promoGmv', 'nonPromoGmv', 'promoGmvShare', 'aovPromo', 'aovNonPromo',
              'discounts', 'discPartner', 'discGlovo', 'partnerShare', 'costPerPromo', 'primeOrders', 'primeShare'],
   ads:      ['adImpr', 'adClicks', 'adCtr', 'adOrders', 'adCvr', 'adGmv', 'adSpend', 'adPartner', 'adCredits', 'adCofin', 'roas', 'adNc', 'adReact'],
@@ -348,7 +347,13 @@ document.addEventListener('DOMContentLoaded', function() {
   });
   setMode('name');
   document.getElementById('cmpMode').addEventListener('change', syncComparison);
-  ['curFrom', 'curTo'].forEach(function(id) { document.getElementById(id).addEventListener('change', syncComparison); });
+  ['curFrom', 'curTo'].forEach(function(id) {
+    document.getElementById(id).addEventListener('change', function() { APP.presetShift = null; syncComparison(); });
+  });
+  // Ręczna zmiana dat porównawczych = tryb "custom"
+  ['cmpFrom', 'cmpTo'].forEach(function(id) {
+    document.getElementById(id).addEventListener('change', function() { document.getElementById('cmpMode').value = 'custom'; });
+  });
   applyPreset('l28');
 
   setStatus('<span class="loading-spinner align-middle mr-2"></span>Loading partners…');
@@ -359,7 +364,7 @@ document.addEventListener('DOMContentLoaded', function() {
       return '<option value="' + esc(p.name) + '">' + esc((p.segmentation || '') + ' · ' + NF0.format(p.orders90d) + ' orders / 90d') + '</option>';
     }).join('');
     document.getElementById('partnerInput').placeholder = 'Start typing… (e.g. KFC, McDonald\'s)';
-    document.getElementById('fxBadge').textContent = NF2.format(init.eurPln);
+    document.getElementById('fxBadge').textContent = 'Fallback rate: ' + NF2.format(init.eurPln) + '.';
     if (init.isAdmin) document.getElementById('settingsBtn').classList.remove('hidden');
     setStatus(init.partners.length + ' active partners loaded.');
   });
@@ -395,29 +400,62 @@ function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padSta
 function parseIso(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
 function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
 
+/*
+ * Presety ustawiają też domyślne porównanie:
+ *  7d / 28d    -> poprzednie 7 / 28 dni
+ *  MTD         -> te same dni poprzedniego miesiąca (1-20.10 vs 1-20.09)
+ *  Last month  -> poprzedni pełny miesiąc
+ *  QTD         -> te same dni poprzedniego kwartału
+ *  YTD         -> YTD rok temu (ten sam zakres dat)
+ * Daty porównawcze zawsze można zmienić ręcznie.
+ */
 function applyPreset(p) {
   var y = addDays(new Date(), -1); // wczoraj = ostatni pełny dzień
-  var from = y, to = y;
+  var from = y, to = y, mode = 'prev';
+  APP.presetShift = null;
   if (p === 'l7') from = addDays(y, -6);
   if (p === 'l28') from = addDays(y, -27);
-  if (p === 'mtd') from = new Date(y.getFullYear(), y.getMonth(), 1);
+  if (p === 'mtd') { from = new Date(y.getFullYear(), y.getMonth(), 1); APP.presetShift = 1; }
   if (p === 'lm') { from = new Date(y.getFullYear(), y.getMonth() - 1, 1); to = new Date(y.getFullYear(), y.getMonth(), 0); }
-  if (p === 'qtd') from = new Date(y.getFullYear(), Math.floor(y.getMonth() / 3) * 3, 1);
-  if (p === 'ytd') from = new Date(y.getFullYear(), 0, 1);
+  if (p === 'qtd') { from = new Date(y.getFullYear(), Math.floor(y.getMonth() / 3) * 3, 1); APP.presetShift = 3; }
+  if (p === 'ytd') { from = new Date(y.getFullYear(), 0, 1); mode = 'yoy'; }
   document.getElementById('curFrom').value = iso(from);
   document.getElementById('curTo').value = iso(to);
+  document.getElementById('cmpMode').value = mode;
   syncComparison();
+}
+
+function lastDayOfMonth(d) { return new Date(d.getFullYear(), d.getMonth() + 1, 0); }
+function isMonthStart(d) { return d.getDate() === 1; }
+function isMonthEnd(d) { return d.getDate() === lastDayOfMonth(d).getDate(); }
+
+// Przesuwa datę o n miesięcy, przycinając dzień do długości miesiąca (31.03 - 1 mies. = 28/29.02)
+function shiftMonths(d, n, toMonthEnd) {
+  var first = new Date(d.getFullYear(), d.getMonth() + n, 1);
+  if (toMonthEnd) return lastDayOfMonth(first);
+  return new Date(first.getFullYear(), first.getMonth(), Math.min(d.getDate(), lastDayOfMonth(first).getDate()));
+}
+
+function suggestComparison(mode, a, b) {
+  if (mode === 'yoy') return [shiftMonths(a, -12, false), shiftMonths(b, -12, isMonthEnd(b))];
+  // Pełne miesiące -> tyle samo poprzednich pełnych miesięcy (np. 01-09.2026 vs 04-12.2025)
+  if (isMonthStart(a) && isMonthEnd(b)) {
+    var months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1;
+    return [shiftMonths(a, -months, false), shiftMonths(b, -months, true)];
+  }
+  // MTD / QTD -> te same dni poprzedniego miesiąca / kwartału
+  if (APP.presetShift) return [shiftMonths(a, -APP.presetShift, false), shiftMonths(b, -APP.presetShift, false)];
+  var len = Math.round((b - a) / 86400000) + 1;
+  return [addDays(a, -len), addDays(a, -1)];
 }
 
 function syncComparison() {
   var mode = document.getElementById('cmpMode').value;
-  var cf = document.getElementById('cmpFrom'), ct = document.getElementById('cmpTo');
-  cf.disabled = ct.disabled = mode !== 'custom';
-  if (mode !== 'prev') return;
+  if (mode === 'custom') return;
   var a = parseIso(document.getElementById('curFrom').value), b = parseIso(document.getElementById('curTo').value);
-  var len = Math.round((b - a) / 86400000) + 1;
-  cf.value = iso(addDays(a, -len));
-  ct.value = iso(addDays(a, -1));
+  var c = suggestComparison(mode, a, b);
+  document.getElementById('cmpFrom').value = iso(c[0]);
+  document.getElementById('cmpTo').value = iso(c[1]);
 }
 
 /* =========================================================
@@ -441,6 +479,8 @@ function runDeepDive(force) {
   server('getDeepDive', [req], function(res) {
     btn.disabled = false; btn.textContent = 'Run analysis';
     APP.data = res;
+    if (res.fx && res.fx.daily) document.getElementById('fxBadge').innerHTML = 'Avg in current period: <b class="text-[color:var(--ink)]">' + NF2.format(res.fx.avgCurrent) + '</b>.';
+    else document.getElementById('fxBadge').innerHTML = '<span class="chip chip-warn">daily rate unavailable</span> using fallback ' + NF2.format(res.eurPln) + '.';
     var errs = Object.keys(res.sections).filter(function(k) { return res.sections[k].error; });
     setStatus('Done · ' + esc(values.join(', ')) + ' · ' + res.request.periods.current.from + ' → ' + res.request.periods.current.to +
       ' vs ' + res.request.periods.comparison.from + ' → ' + res.request.periods.comparison.to +
@@ -887,7 +927,7 @@ function saveSettingsUi() {
   document.querySelectorAll('.rel-input').forEach(function(i) { rel[i.dataset.src] = i.value.trim(); });
   server('saveSettings', [{ eurPln: document.getElementById('fxInput').value, reliableFrom: rel }], function(res) {
     APP.init.sources = res.sources; APP.init.eurPln = res.eurPln;
-    document.getElementById('fxBadge').textContent = NF2.format(res.eurPln);
+    document.getElementById('fxBadge').textContent = 'Fallback rate: ' + NF2.format(res.eurPln) + '.';
     closeSettings();
     setStatus('Settings saved. Hit RUN to recalculate.');
   });
@@ -925,13 +965,13 @@ var MOCK = (function() {
       return data;
     };
     var sections = {
-      orders: gen('orders', function(w) { var o = 380 * w; return { orders: o, not_delivered_orders: o * .03, gmv_pln: o * 81, nc_store: o * .14, nc_glovo: o * .03, prime_orders: o * .26 }; }),
+      orders: gen('orders', function(w) { var o = 380 * w; return { orders: o, not_delivered_orders: o * .03, gmv_pln: o * 74, basket_pln: o * 81, nc_store: o * .14, nc_glovo: o * .03, prime_orders: o * .26 }; }),
       promo: gen('promo', function(w) { var o = 380 * w; return { total_orders: o, promo_orders: o * .27, non_promo_orders: o * .73, gmv_promo_eur: o * .27 * 16, gmv_non_promo_eur: o * .73 * 18.5, discounts_eur: o * .27 * 3.4, discounts_partner_eur: o * .27 * 3.3, discounts_glovo_eur: o * .27 * .1, dh_gmv_eur: o * 19 }; }),
       ads: gen('ads', function(w) { var i = 21000 * w; return { impressions: i, clicks: i * .034, ad_orders: i * .0076, ad_gmv_eur: i * .0076 * 18, spend_eur: i * .0088, credits_eur: i * .0013, partner_cost_eur: i * .0075, new_customers: i * .002, reactivated_customers: i * .0011 }; }),
       funnel: gen('funnel', function(w) { var i = 56000 * w; return { impressions: i, store_visits: i * .042, add_to_cart: i * .022, checkouts: i * .02, orders_created: i * .0079 }; }),
       ops: gen('ops', function(w) { var o = 390 * w; return { all_orders: o, delivered_orders: o * .97, cancelled_by_partner: o * .006, wmi_orders: o * .018, awtp_sum: o * 2.7, awtp_n: o, cdt_sum: o * 33, cdt_n: o, prep_sum: o * 18.5, prep_n: o }; })
     };
-    var out = { request: { filterMode: req.filterMode, values: req.values, periods: { current: { from: req.curFrom, to: req.curTo }, comparison: { from: req.cmpFrom, to: req.cmpTo } } }, generatedAt: new Date().toISOString(), sections: {}, eurPln: 4.25 };
+    var out = { request: { filterMode: req.filterMode, values: req.values, periods: { current: { from: req.curFrom, to: req.curTo }, comparison: { from: req.cmpFrom, to: req.cmpTo } } }, generatedAt: new Date().toISOString(), sections: {}, eurPln: 4.25, fx: { daily: true, avgCurrent: 4.26 } };
     Object.keys(sections).forEach(function(k) {
       var av = {};
       ['current', 'comparison'].forEach(function(p) {

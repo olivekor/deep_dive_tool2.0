@@ -39,6 +39,15 @@ function dateFilter_(expr) {
 }
 
 /**
+ * Filtr partycji order_descriptors (p_creation_date = dzień utworzenia zamówienia).
+ * 7 dni zapasu wstecz na zamówienia zaplanowane z wyprzedzeniem, 1 dzień w przód na strefę czasową.
+ */
+function ordersPartitionFilter_(alias) {
+  return alias + ".p_creation_date BETWEEN DATE_SUB(LEAST(@cur_from, @cmp_from), INTERVAL 7 DAY)" +
+         " AND DATE_ADD(GREATEST(@cur_to, @cmp_to), INTERVAL 1 DAY)";
+}
+
+/**
  * Filtr partnera. Nazwa: dopasowanie 1:1 (bez wielkości liter), a dla McDonald's
  * elastycznie (ignoruje znaki specjalne), tak jak w starym Deep Dive.
  */
@@ -55,13 +64,20 @@ function storeFilter_(nameCol, storeIdCol, addressIdCol) {
 }
 
 /**
- * Zamówienia, GMV (PLN), nowi klienci, Prime. Tylko zamówienia dostarczone.
+ * Zamówienia, GMV effective (PLN), wartość koszyka, nowi klienci, Prime. Tylko zamówienia dostarczone.
+ * Dzień = data lokalna aktywacji zamówienia (jak w Lookerach).
  */
 function ordersQuery_() {
   return "WITH " + periodsCte_() + ",\n" +
+    "fol AS (\n" +
+    "  SELECT order_id_str, customer_id, customer_is_prime, p_order_activated_local_at_date,\n" +
+    "    first_order_in_store_name_date, first_order_in_glovo_app_date\n" +
+    "  FROM `" + DD_DATASET + ".first_order_levels__first_order_levels`\n" +
+    "  WHERE " + dateFilter_('p_order_activated_local_at_date') + "\n" +
+    "),\n" +
     "daily AS (\n" +
     "  SELECT\n" +
-    "    DATE(o.order_activated_at) AS d,\n" +
+    "    DATE(o.order_activated_local_at) AS d,\n" +
     "    " + tierCase_('o.order_city_code') + " AS tier,\n" +
     "    COUNTIF(o.order_final_status = 'DeliveredStatus') AS orders,\n" +
     "    COUNTIF(o.order_final_status != 'DeliveredStatus') AS not_delivered_orders,\n" +
@@ -73,10 +89,11 @@ function ordersQuery_() {
     "      AND SAFE_CAST(fol.first_order_in_glovo_app_date AS DATE) = fol.p_order_activated_local_at_date, fol.customer_id, NULL)) AS nc_glovo,\n" +
     "    COUNT(DISTINCT IF(o.order_final_status = 'DeliveredStatus' AND fol.customer_is_prime, o.order_id, NULL)) AS prime_orders\n" +
     "  FROM " + tbl_('orders') + " o\n" +
-    "  LEFT JOIN `" + DD_DATASET + ".first_order_levels__first_order_levels` fol ON o.order_id = fol.order_id_str\n" +
+    "  LEFT JOIN fol ON o.order_id = fol.order_id_str\n" +
     "  WHERE o.order_country_code = @country\n" +
     "    AND o.order_vertical = 'Food'\n" +
-    "    AND " + dateFilter_('DATE(o.order_activated_at)') + "\n" +
+    "    AND " + ordersPartitionFilter_('o') + "\n" +
+    "    AND " + dateFilter_('DATE(o.order_activated_local_at)') + "\n" +
     "    AND " + storeFilter_('o.store_name', 'o.store_id', 'o.store_address_id') + "\n" +
     "  GROUP BY 1, 2\n" +
     ")\n" +
@@ -205,6 +222,21 @@ function opsQuery_() {
     "SELECT p.period, CAST(daily.d AS STRING) AS d, daily.* EXCEPT (d)\n" +
     "FROM daily JOIN periods p ON daily.d BETWEEN p.date_from AND p.date_to\n" +
     "ORDER BY d";
+}
+
+/**
+ * Dzienny kurs EUR -> PLN z zamówień w kraju (suma PLN / suma EUR). Tabele Ads i Promos OKR
+ * trzymają kwoty w EUR; przeliczamy je kursem z tego samego dnia zamiast jednym stałym kursem.
+ */
+function fxQuery_() {
+  return "SELECT CAST(DATE(o.order_activated_local_at) AS STRING) AS d,\n" +
+    "  SAFE_DIVIDE(SUM(o.order_total_purchase_local), SUM(o.order_total_purchase_eur)) AS eur_pln\n" +
+    "FROM " + tbl_('orders') + " o\n" +
+    "WHERE o.order_country_code = @country\n" +
+    "  AND o.order_final_status = 'DeliveredStatus'\n" +
+    "  AND " + ordersPartitionFilter_('o') + "\n" +
+    "  AND " + dateFilter_('DATE(o.order_activated_local_at)') + "\n" +
+    "GROUP BY 1";
 }
 
 /**

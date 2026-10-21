@@ -10,7 +10,7 @@ Pick a partner (name, Store ID or Store Address ID), a current period and a comp
 
 | Tab | Source table | Metrics |
 |---|---|---|
-| Overview | all | orders, GMV, AOV, GMV net of promo, new customers, % promo, % Prime, partner ad investment, ROAS, CVR, delivery time |
+| Overview | all | orders, GMV (effective), AOV (effective), basket value, new customers, % promo, % Prime, partner ad investment, ROAS, CVR, delivery time |
 | Promo & Prime | `promos_okr__promos_okr_tracker_v2`, `order_descriptors_v3` | promo / non-promo orders and GMV, discounts (partner / Glovo), cost per promo order, Prime |
 | Ads | `ads_campaign_performance__partner_daily_metrics` | impressions, clicks, CTR, ad orders, CVR, ad GMV, spend, credits, partner investment, ROAS, new / reactivated customers |
 | Funnel | `perseus_store_metrics__store_address_metrics` | impressions → visits → cart → checkout → order |
@@ -25,15 +25,35 @@ Every tab shows a daily chart (comparison aligned by day) and a tier table.
 - **Bad data is not shown as real numbers.** Each source has a `reliableFrom` date in `Config.gs`.
   The old Delta tables (orders, first orders, ads, Perseus, Northstar) default to `2026-01-01`, since
   their 2025 data is junk. Promos OKR is trusted for its whole history. If a period falls before that
-  date, the KPI shows "n/a". If it only partly overlaps, the KPI gets a "partial" warning. "Same period
-  last year" is disabled until we have reliable 2025 data.
+  date, the KPI shows "n/a". If it only partly overlaps, the KPI gets a "partial" warning.
 - **EUR vs PLN.** The ads and promo tables only store EUR, and the old sheet showed those amounts as
-  if they were PLN. The app now converts them with one EUR→PLN rate, which an admin sets in Settings.
+  if they were PLN. The app converts them at the **daily** EUR→PLN rate taken from orders
+  (`order_total_purchase_local / order_total_purchase_eur`). The rate in Settings is only a fallback.
+- **GMV = effective.** GMV and AOV use `order_total_effective_purchase_local`, the amount customers
+  actually paid after discounts. The basket value before discounts (`order_total_purchase_local`) is shown
+  separately. The column is set in `DD_GMV_COLUMN` (`Config.gs`).
+- **Local dates.** Orders are assigned to days by `order_activated_local_at`, like in Looker, not by UTC.
 - **Fixed periods.** In the old sheet the YoY column was empty whenever Comparison = LY. Promo data
   was also lost on the join, because it was joined on 5 keys at once.
 - **Only delivered orders.** Prime and new-customer counts used to include cancelled orders.
-- **New metric: GMV net of promo**, which is GMV minus Promotool discounts.
-- **Faster.** The 5 queries run in parallel and the results are cached for 1 h.
+- **Faster.** The queries run in parallel and filter on table partitions; results are cached for 1 h.
+
+## Comparison periods
+
+Presets also suggest a comparison. The comparison dates can always be edited by hand, which switches to "custom".
+
+| Current | Suggested comparison |
+|---|---|
+| 7d / 28d | the 7 / 28 days before |
+| MTD | the same days of the previous month (1–20 Oct vs 1–20 Sep) |
+| Last month | the previous full month |
+| QTD | the same days of the previous quarter |
+| YTD | the same dates last year (YTD LY) |
+| any range of full months (e.g. Jan–Sep) | the same number of preceding full months (Apr–Dec) |
+| any other range | the same number of days right before |
+
+"vs same period last year" works for any range. Until the `reliableFrom` dates allow 2025, the
+comparison KPIs show "n/a" for sources not trusted in 2025.
 
 ## Data Health: auditing the tables
 
@@ -64,7 +84,6 @@ stored in Script Properties, so no deploy is needed. The same goes for the EUR�
 
 ## Open questions
 
-- Are there PLN columns in the ads and promo tables? If so, we drop the rate and use them directly.
 - Perseus: `count_events_*` counts events, not unique sessions, which is why impressions are higher than in the Perseus dashboard. We need to find a session-based metric in the schema.
-- When exactly do the ads impressions / clicks start in 2026? Check `first_day_with_impressions` in Data Health.
+- Ads data looks consistent from 2025-04 at country level, except a 3× spend spike in 2025-11. Check it against ORR before moving the ads `reliableFrom` to 2025-04-01.
 - Promo orders vs Growth Promos OKR: which filters does that Looker use?

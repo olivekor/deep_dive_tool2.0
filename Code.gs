@@ -69,7 +69,7 @@ function getDeepDive(req) {
   var values = req.values.map(function(v) { return String(v).trim(); }).filter(String);
 
   var cache = CacheService.getScriptCache();
-  var cacheKey = 'dd_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(
+  var cacheKey = 'dd2_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(
     Utilities.DigestAlgorithm.MD5,
     JSON.stringify([req.filterMode, values, req.curFrom, req.curTo, req.cmpFrom, req.cmpTo])));
   if (!req.forceRefresh) {
@@ -89,6 +89,7 @@ function getDeepDive(req) {
 
   var run = bqRunAll_({
     orders: { sql: ordersQuery_(), params: params },
+    fx: { sql: fxQuery_(), params: params },
     promo: { sql: promoQuery_(), params: params },
     ads: { sql: adsQuery_(), params: params },
     funnel: { sql: funnelQuery_(), params: params },
@@ -99,6 +100,11 @@ function getDeepDive(req) {
     current: { from: req.curFrom, to: req.curTo },
     comparison: { from: req.cmpFrom, to: req.cmpTo }
   };
+
+  // Kwoty EUR -> PLN kursem z tego samego dnia (fallback: kurs z Settings)
+  var fxByDay = {};
+  (run.results.fx || []).forEach(function(r) { if (r.eur_pln) fxByDay[r.d] = r.eur_pln; });
+  ['promo', 'ads'].forEach(function(key) { convertRowsDaily_(run.results[key], fxByDay, getEurPln_()); });
 
   var sections = {};
   Object.keys(DD_SOURCES).forEach(function(key) {
@@ -113,10 +119,16 @@ function getDeepDive(req) {
     sections[key] = { availability: avail, error: run.errors[key] || null, data: data };
   });
 
+  var fxDays = Object.keys(fxByDay).filter(function(d) { return d >= req.curFrom && d <= req.curTo; });
   var out = {
     request: { filterMode: req.filterMode, values: values, periods: periods },
     generatedAt: new Date().toISOString(),
-    sections: sections
+    sections: sections,
+    fx: {
+      daily: !run.errors.fx && fxDays.length > 0,
+      avgCurrent: fxDays.length ? fxDays.reduce(function(a, d) { return a + fxByDay[d]; }, 0) / fxDays.length : null,
+      error: run.errors.fx || null
+    }
   };
   cachePutLarge_(cache, cacheKey, out, 3600);
   return withCurrency_(out);
@@ -180,7 +192,20 @@ function aggregate_(rows) {
 }
 
 /**
- * Dla każdego pola *_eur dopisuje *_pln wg bieżącego kursu (kurs nie siedzi w cache).
+ * Wiersze dzienne: dla każdego pola *_eur dopisuje *_pln kursem z danego dnia
+ * (dzień bez kursu -> kurs z Settings).
+ */
+function convertRowsDaily_(rows, fxByDay, fallback) {
+  (rows || []).forEach(function(r) {
+    var fx = fxByDay[r.d] || fallback;
+    Object.keys(r).forEach(function(k) {
+      if (typeof r[k] === 'number' && /_eur$/.test(k)) r[k.replace(/_eur$/, '_pln')] = r[k] * fx;
+    });
+  });
+}
+
+/**
+ * Fallback: tam, gdzie brakuje *_pln (brak kursu dziennego), liczy je kursem z Settings.
  */
 function withCurrency_(out) {
   var fx = getEurPln_();
@@ -189,7 +214,8 @@ function withCurrency_(out) {
     if (Array.isArray(obj)) { obj.forEach(convert); return; }
     Object.keys(obj).forEach(function(k) {
       var v = obj[k];
-      if (typeof v === 'number' && /_eur$/.test(k)) obj[k.replace(/_eur$/, '_pln')] = v * fx;
+      var plnKey = k.replace(/_eur$/, '_pln');
+      if (typeof v === 'number' && /_eur$/.test(k)) { if (obj[plnKey] === undefined) obj[plnKey] = v * fx; }
       else if (v && typeof v === 'object') convert(v);
     });
   };

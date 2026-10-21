@@ -7,12 +7,11 @@ var DD_COUNTRY = 'PL';
 var DD_DEFAULT_EUR_PLN = 4.25;
 
 /**
- * Kolumna GMV z order_descriptors (PLN). Biznes chce GMV "effective", czyli kwotę faktycznie
- * zapłaconą przez klienta (po rabatach). Gdy potwierdzimy nazwę kolumny (Data Health →
- * Table schemas → order_descriptors__order_descriptors_v3), wpisz ją tutaj.
- * order_total_purchase_local = wartość koszyka PRZED rabatami.
+ * Kolumna GMV z order_descriptors (PLN): GMV "effective", czyli kwota faktycznie zapłacona
+ * przez klienta (po rabatach). Z niej liczy się też AOV.
+ * order_total_purchase_local = wartość koszyka PRZED rabatami (pokazywana osobno jako "Basket value").
  */
-var DD_GMV_COLUMN = 'order_total_purchase_local';
+var DD_GMV_COLUMN = 'order_total_effective_purchase_local';
 
 /**
  * Źródła danych. reliableFrom = pierwszy dzień, od którego ufamy danym.
@@ -25,7 +24,7 @@ var DD_SOURCES = {
   orders: {
     label: 'Orders & customers',
     table: 'order_descriptors__order_descriptors_v3',
-    dateExpr: 'DATE(order_activated_at)',
+    dateExpr: 'DATE(order_activated_local_at)',
     reliableFrom: '2026-01-01'
   },
   promo: {

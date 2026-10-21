@@ -9,18 +9,19 @@ function healthQueries_() {
   var month = function(expr) { return "FORMAT_DATE('%Y-%m', " + expr + ")"; };
   return {
     orders:
-      "SELECT " + month('DATE(o.order_activated_at)') + " AS month,\n" +
-      "  COUNT(DISTINCT DATE(o.order_activated_at)) AS days,\n" +
-      "  CAST(MIN(DATE(o.order_activated_at)) AS STRING) AS first_day,\n" +
+      "SELECT " + month('DATE(o.order_activated_local_at)') + " AS month,\n" +
+      "  COUNT(DISTINCT DATE(o.order_activated_local_at)) AS days,\n" +
+      "  CAST(MIN(DATE(o.order_activated_local_at)) AS STRING) AS first_day,\n" +
       "  COUNT(*) AS row_count,\n" +
       "  COUNTIF(o.order_final_status = 'DeliveredStatus') AS delivered_orders,\n" +
       "  COUNTIF(o.order_final_status = 'DeliveredStatus' AND o.order_vertical = 'Food') AS delivered_food,\n" +
-      "  SUM(IF(o.order_final_status = 'DeliveredStatus' AND o.order_vertical = 'Food', o.order_total_purchase_local, 0)) AS gmv_food_pln,\n" +
+      "  SUM(IF(o.order_final_status = 'DeliveredStatus' AND o.order_vertical = 'Food', o." + DD_GMV_COLUMN + ", 0)) AS gmv_food_pln,\n" +
       "  COUNTIF(o.store_name IS NULL) AS null_store_name,\n" +
       "  COUNTIF(o.order_city_code IS NULL) AS null_city\n" +
       "FROM " + tbl_('orders') + " o\n" +
       "WHERE o.order_country_code = @country\n" +
-      "  AND DATE(o.order_activated_at) >= @since\n" +
+      "  AND o.p_creation_date >= DATE_SUB(@since, INTERVAL 7 DAY)\n" +
+      "  AND DATE(o.order_activated_local_at) >= @since\n" +
       "GROUP BY 1 ORDER BY 1",
     first_orders:
       "SELECT " + month('f.p_order_activated_local_at_date') + " AS month,\n" +
@@ -94,7 +95,8 @@ function healthQueries_() {
       "  COUNT(*) AS orders, COUNT(DISTINCT o.store_id) AS stores\n" +
       "FROM " + tbl_('orders') + " o\n" +
       "WHERE o.order_country_code = @country\n" +
-      "  AND DATE(o.order_activated_at) BETWEEN DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH)\n" +
+      "  AND o.p_creation_date >= DATE_SUB(DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH), INTERVAL 7 DAY)\n" +
+      "  AND DATE(o.order_activated_local_at) BETWEEN DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH)\n" +
       "      AND LAST_DAY(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH))\n" +
       "GROUP BY 1, 2 ORDER BY orders DESC",
     // Wszystkie tabele w datasecie z datą ostatniej modyfikacji: szukamy następców
