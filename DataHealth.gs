@@ -87,6 +87,16 @@ function healthQueries_() {
       "FROM " + tbl_('ops') + " o\n" +
       "WHERE o.country_code = @country AND DATE(o.p_created_date) >= @since\n" +
       "GROUP BY 1 ORDER BY 1",
+    // Rozbicie zamówień z ostatniego pełnego miesiąca po statusie i wertykale:
+    // wyjaśnia, czemu order_descriptors (delivered) jest niżej niż Promos OKR na poziomie kraju.
+    orders_status:
+      "SELECT o.order_final_status AS status, o.order_vertical AS vertical,\n" +
+      "  COUNT(*) AS orders, COUNT(DISTINCT o.store_id) AS stores\n" +
+      "FROM " + tbl_('orders') + " o\n" +
+      "WHERE o.order_country_code = @country\n" +
+      "  AND DATE(o.order_activated_at) BETWEEN DATE_TRUNC(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), MONTH)\n" +
+      "      AND LAST_DAY(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH))\n" +
+      "GROUP BY 1, 2 ORDER BY orders DESC",
     // Wszystkie tabele w datasecie z datą ostatniej modyfikacji: szukamy następców
     // tabel, które przestały się odświeżać (np. Northstar).
     tables:
@@ -132,6 +142,11 @@ function getDataHealth(since, forceRefresh) {
     since: since,
     generatedAt: new Date().toISOString(),
     results: run.results,
+    // kolejność kolumn wg schematu BigQuery (kolejność kluczy w obiektach nie przeżywa transportu do UI)
+    columnOrder: Object.keys(run.results).reduce(function(acc, k) {
+      acc[k] = run.results[k].length ? Object.keys(run.results[k][0]) : [];
+      return acc;
+    }, {}),
     errors: run.errors,
     sources: getSourcesConfig()
   };

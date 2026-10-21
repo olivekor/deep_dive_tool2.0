@@ -739,6 +739,7 @@ var HEALTH_LABELS = {
   orders: 'Orders: order_descriptors_v3', first_orders: 'New customers: first_order_levels', promo: 'Promos OKR tracker',
   ads: 'Ads: partner_daily_metrics', funnel: 'Perseus funnel (PL addresses)', ops: 'Northstar operations'
 };
+var HEALTH_SRC_STATUS = 'orders_status';
 
 function renderHealth(body) {
   var h = APP.health;
@@ -753,7 +754,7 @@ function renderHealth(body) {
     '<button type="button" onclick="runHealth(true)" class="btn-ghost">Refresh</button></div>';
   if (!h) { body.innerHTML = top + '<div class="glovo-card p-10 text-center text-sm text-[color:var(--muted)]">Run the audit (scans whole-country data; may take a minute).</div>'; return; }
 
-  var html = top + reconChartBox() + Object.keys(HEALTH_LABELS).map(function(k) { return healthTable(k); }).join('') + tablesBox() + columnsBox();
+  var html = top + reconChartBox() + Object.keys(HEALTH_LABELS).map(function(k) { return healthTable(k); }).join('') + statusBox() + tablesBox() + columnsBox();
   body.innerHTML = html;
   drawReconChart();
 }
@@ -775,7 +776,7 @@ function healthTable(key) {
   if (h.errors[key]) return '<div class="glovo-card p-5 mb-3"><div class="text-xs font-bold mb-1">' + HEALTH_LABELS[key] + '</div><span class="chip chip-err">failed</span> <span class="text-xs">' + esc(h.errors[key]) + '</span></div>';
   var rows = h.results[key] || [];
   if (!rows.length) return '';
-  var cols = Object.keys(rows[0]).filter(function(c) { return c !== 'month'; });
+  var cols = ((h.columnOrder && h.columnOrder[key]) || Object.keys(rows[0])).filter(function(c) { return c !== 'month'; });
   var srcKey = HEALTH_SRC[key];
   var from = srcKey && h.sources[srcKey] ? h.sources[srcKey].reliableFrom : null;
   var now = new Date();
@@ -822,6 +823,19 @@ function drawReconChart() {
       plugins: { legend: { labels: { boxWidth: 10, font: { size: 10 } } }, tooltip: { callbacks: { label: function(c) { return c.dataset.label + ': ' + fmt(c.parsed.y, 'n'); } } } },
       scales: { x: { ticks: { font: { size: 10 } }, grid: { display: false } }, y: { ticks: { font: { size: 10 }, callback: function(v) { return fmt(v, 'n'); } }, grid: { color: '#f3f4f6' } } } }
   }));
+}
+
+function statusBox() {
+  var h = APP.health, rows = h.results[HEALTH_SRC_STATUS] || [];
+  if (h.errors[HEALTH_SRC_STATUS]) return '<div class="glovo-card p-5 mb-3"><div class="section-title mb-1">Order statuses (last full month)</div><span class="chip chip-err">failed</span> <span class="text-xs">' + esc(h.errors[HEALTH_SRC_STATUS]) + '</span></div>';
+  if (!rows.length) return '';
+  var total = rows.reduce(function(a, r) { return a + r.orders; }, 0);
+  return '<div class="glovo-card p-5 mb-3"><div class="section-title mb-1">order_descriptors by status & vertical (last full month)</div>' +
+    '<div class="text-[11px] text-[color:var(--muted)] mb-2">Explains the gap between order_descriptors "DeliveredStatus" and Promos OKR / Northstar at country level.</div>' +
+    '<div class="overflow-x-auto max-h-[360px]"><table class="dd"><tr><th>Status</th><th>Vertical</th><th>Orders</th><th>Share</th><th>Stores</th></tr>' +
+    rows.map(function(r) {
+      return '<tr><td>' + esc(r.status) + '</td><td>' + esc(r.vertical) + '</td><td>' + NF0.format(r.orders) + '</td><td>' + fmt(r.orders / total, 'pct') + '</td><td>' + NF0.format(r.stores) + '</td></tr>';
+    }).join('') + '</table></div></div>';
 }
 
 function tablesBox() {
