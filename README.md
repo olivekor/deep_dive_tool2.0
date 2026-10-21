@@ -22,9 +22,19 @@ Every tab shows a daily chart (comparison aligned by day) and a tier table.
 
 ## What changed vs the old sheet
 
-- **Bad data is not shown as real numbers.** Each source has a `reliableFrom` date in `Config.gs`.
-  The old Delta tables (orders, first orders, ads, Perseus, Northstar) default to `2026-01-01`, since
-  their 2025 data is junk. Promos OKR is trusted for its whole history. If a period falls before that
+- **Bad data is not shown as real numbers.** Each source has a `reliableFrom` date in `Config.gs`,
+  set from `sql/reliability_check.sql` (3 partners compared month by month against Promos OKR):
+
+  | Source | Reliable from | Evidence |
+  |---|---|---|
+  | Promos OKR | whole history | reference |
+  | order_descriptors + first_order_levels | 2024-07-01 (earliest checked) | orders = OKR ±0.1%, every order has a first-order row |
+  | Northstar | 2024-07-01 (earliest checked) | delivered = OKR ±1% |
+  | Ads | 2025-04-01 | table starts 2025-03-14 (test); amounts still to verify against ORR |
+  | Perseus | 2026-01-01 | orders created = OKR +1–3% (includes cancelled) |
+  | Perseus impressions / CTR | 2026-03-01 | impressions incomplete in Jan–Feb 2026 (CTR > 1 in January) |
+
+  Metric-level dates live in `DD_METRIC_RELIABLE_FROM`. If a period falls before that
   date, the KPI shows "n/a". If it only partly overlaps, the KPI gets a "partial" warning.
 - **EUR vs PLN.** The ads and promo tables only store EUR, and the old sheet showed those amounts as
   if they were PLN. The app converts them at the **daily** EUR→PLN rate taken from orders
@@ -85,5 +95,5 @@ stored in Script Properties, so no deploy is needed. The same goes for the EUR�
 ## Open questions
 
 - Perseus: `count_events_*` counts events, not unique sessions, which is why impressions are higher than in the Perseus dashboard. We need to find a session-based metric in the schema.
-- Ads data looks consistent from 2025-04 at country level, except a 3× spend spike in 2025-11. Check it against ORR before moving the ads `reliableFrom` to 2025-04-01.
+- Ads: check spend / partner investment against ORR, especially months where partner cost is ~0 while spend is high (fully Glovo-funded?) and 2025-10/11 spikes.
 - Promo orders vs Growth Promos OKR: which filters does that Looker use?

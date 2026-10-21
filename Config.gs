@@ -15,8 +15,9 @@ var DD_GMV_COLUMN = 'order_total_effective_purchase_local';
 
 /**
  * Źródła danych. reliableFrom = pierwszy dzień, od którego ufamy danym.
- * Stare tabele z Delty mają śmieci w 2025, więc domyślnie startujemy od 2026-01-01.
- * Promos OKR jest OK historycznie (reliableFrom = null).
+ * Ustalone sql/reliability_check.sql (3 partnerzy, 10.2026): order_descriptors, first_order_levels
+ * i Northstar zgadzają się z Promos OKR co do zamówienia od 2024-07 (wcześniej nie sprawdzane),
+ * Ads ma dane od 2025-04, Perseus od 2026-01. Promos OKR jest OK historycznie (null).
  * Wartości można nadpisać z zakładki Data Health (Script Properties: RELIABLE_FROM_<key>)
  * po tym, jak audyt pokaże dokładny dzień, od którego dane mają sens.
  */
@@ -25,7 +26,7 @@ var DD_SOURCES = {
     label: 'Orders & customers',
     table: 'order_descriptors__order_descriptors_v3',
     dateExpr: 'DATE(order_activated_local_at)',
-    reliableFrom: '2026-01-01'
+    reliableFrom: '2024-07-01'
   },
   promo: {
     label: 'Promotions (Promos OKR tracker)',
@@ -37,7 +38,7 @@ var DD_SOURCES = {
     label: 'Ads (campaign performance)',
     table: 'ads_campaign_performance__partner_daily_metrics',
     dateExpr: 'DATE(p_report_date)',
-    reliableFrom: '2026-01-01'
+    reliableFrom: '2025-04-01'
   },
   funnel: {
     label: 'Funnel (Perseus)',
@@ -49,8 +50,17 @@ var DD_SOURCES = {
     label: 'Operations (Northstar)',
     table: 'vendor_northstar_metrics_order_level_join__order_level_northstar_metrics_join',
     dateExpr: 'DATE(p_created_date)',
-    reliableFrom: '2026-01-01'
+    reliableFrom: '2024-07-01'
   }
+};
+
+/**
+ * Metryki z późniejszą datą niż ich źródło. Perseus: zamówienia i wizyty OK od 2026-01,
+ * ale impressions w 01-02.2026 są niepełne (CTR > 1 w styczniu), więc od 2026-03.
+ */
+var DD_METRIC_RELIABLE_FROM = {
+  fImpr: '2026-03-01',
+  fCtr: '2026-03-01'
 };
 
 var DD_ADMIN_EMAILS = [

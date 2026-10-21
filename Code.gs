@@ -26,6 +26,7 @@ function getAppInit() {
     sources: getSourcesConfig(),
     eurPln: getEurPln_(),
     isAdmin: isAdmin_(),
+    metricReliableFrom: DD_METRIC_RELIABLE_FROM,
     tiers: DD_TIER_ORDER
   };
 }

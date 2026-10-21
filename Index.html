@@ -555,6 +555,8 @@ function dailyMetricSeries(key, period) {
     var sec = APP.data.sections[src];
     if (!sec.data || !sec.data.daily[period]) return;
     var from = sec.availability[period].reliableFrom;
+    var mf = metricFrom(key);
+    if (mf && (!from || mf > from)) from = mf;
     sec.data.daily[period].forEach(function(r) {
       if (from && r.d < from) return;
       byDate[r.d] = byDate[r.d] || {};
@@ -598,6 +600,10 @@ function totalsFor(period, tier) {
   return t;
 }
 
+function metricFrom(key) {
+  return APP.init && APP.init.metricReliableFrom ? APP.init.metricReliableFrom[key] || null : null;
+}
+
 function metricStatus(key, period) {
   var order = { ok: 0, partial: 1, nodata: 2, unavailable: 3, error: 4 };
   var worst = 'ok', from = null;
@@ -606,6 +612,12 @@ function metricStatus(key, period) {
     var st = s.error ? 'error' : s.availability[period].status;
     if (order[st] > order[worst]) { worst = st; from = s.availability[period].reliableFrom; }
   });
+  // Metryka z własną (późniejszą) datą wiarygodności, np. impressions z Perseusa
+  var mf = metricFrom(key), per = APP.data.request.periods[period];
+  if (mf && order[worst] < order.unavailable) {
+    if (per.to < mf) { worst = 'unavailable'; from = mf; }
+    else if (per.from < mf && order[worst] < order.partial) { worst = 'partial'; from = mf; }
+  }
   return { status: worst, from: from };
 }
 
