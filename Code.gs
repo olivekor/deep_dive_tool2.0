@@ -27,7 +27,8 @@ function getAppInit() {
     eurPln: getEurPln_(),
     isAdmin: isAdmin_(),
     metricReliableFrom: DD_METRIC_RELIABLE_FROM,
-    tiers: DD_TIER_ORDER
+    tiers: DD_TIER_ORDER,
+    tierCities: DD_TIERS
   };
 }
 
@@ -70,7 +71,7 @@ function getDeepDive(req) {
   var values = req.values.map(function(v) { return String(v).trim(); }).filter(String);
 
   var cache = CacheService.getScriptCache();
-  var cacheKey = 'dd2_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(
+  var cacheKey = 'dd3_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(
     Utilities.DigestAlgorithm.MD5,
     JSON.stringify([req.filterMode, values, req.curFrom, req.curTo, req.cmpFrom, req.cmpTo])));
   if (!req.forceRefresh) {
@@ -94,7 +95,11 @@ function getDeepDive(req) {
     promo: { sql: promoQuery_(), params: params },
     ads: { sql: adsQuery_(), params: params },
     funnel: { sql: funnelQuery_(), params: params },
-    ops: { sql: opsQuery_(), params: params }
+    ops: { sql: opsQuery_(), params: params },
+    menu: { sql: menuQuery_(), params: params },
+    branch_orders: { sql: branchOrdersQuery_(), params: params },
+    branch_promo: { sql: branchPromoQuery_(), params: params },
+    branch_ops: { sql: branchOpsQuery_(), params: params }
   });
 
   var periods = {
@@ -109,12 +114,15 @@ function getDeepDive(req) {
 
   var sections = {};
   Object.keys(DD_SOURCES).forEach(function(key) {
-    var data = run.results[key] ? aggregate_(run.results[key]) : null;
+    var rows = run.results[key];
+    // Menu nie ma wierszy dziennych: oddajemy produkty per okres
+    var data = !rows ? null : (key === 'menu' ? { products: rows } : aggregate_(rows));
     var avail = availability_(key, periods);
     // Brak jakichkolwiek wierszy w okresie = "no data", a nie 0 (np. tabela przestała się odświeżać)
     if (data) {
       Object.keys(avail).forEach(function(p) {
-        if (avail[p].status !== 'unavailable' && !data.totals[p]) avail[p].status = 'nodata';
+        var has = key === 'menu' ? rows.some(function(r) { return r.period === p; }) : !!data.totals[p];
+        if (avail[p].status !== 'unavailable' && !has) avail[p].status = 'nodata';
       });
     }
     sections[key] = { availability: avail, error: run.errors[key] || null, data: data };
@@ -125,6 +133,7 @@ function getDeepDive(req) {
     request: { filterMode: req.filterMode, values: values, periods: periods },
     generatedAt: new Date().toISOString(),
     sections: sections,
+    branches: mergeBranches_(run, periods, fxByDay),
     fx: {
       daily: !run.errors.fx && fxDays.length > 0,
       avgCurrent: fxDays.length ? fxDays.reduce(function(a, d) { return a + fxByDay[d]; }, 0) / fxDays.length : null,
@@ -133,6 +142,36 @@ function getDeepDive(req) {
   };
   cachePutLarge_(cache, cacheKey, out, 3600);
   return withCurrency_(out);
+}
+
+/**
+ * Łączy zamówienia, promo i operacje per oddział: {current: [..], comparison: [..], errors: {..}}.
+ * Kwoty promo (EUR) przeliczane średnim dziennym kursem z okresu.
+ */
+function mergeBranches_(run, periods, fxByDay) {
+  var out = { errors: {} };
+  ['branch_orders', 'branch_promo', 'branch_ops'].forEach(function(k) { if (run.errors[k]) out.errors[k] = run.errors[k]; });
+  Object.keys(periods).forEach(function(p) {
+    var days = Object.keys(fxByDay).filter(function(d) { return d >= periods[p].from && d <= periods[p].to; });
+    var fx = days.length ? days.reduce(function(a, d) { return a + fxByDay[d]; }, 0) / days.length : getEurPln_();
+    var map = {};
+    var merge = function(rows) {
+      (rows || []).forEach(function(r) {
+        if (r.period !== p) return;
+        var b = map[r.address_id] = map[r.address_id] || { address_id: r.address_id };
+        Object.keys(r).forEach(function(k) {
+          if (k === 'period' || k === 'address_id') return;
+          if (/_eur$/.test(k)) b[k.replace(/_eur$/, '_pln')] = (r[k] || 0) * fx;
+          else b[k] = r[k];
+        });
+      });
+    };
+    merge(run.results.branch_orders);
+    merge(run.results.branch_promo);
+    merge(run.results.branch_ops);
+    out[p] = Object.keys(map).map(function(k) { return map[k]; });
+  });
+  return out;
 }
 
 function validateRequest_(req) {

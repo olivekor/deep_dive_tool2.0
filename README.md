@@ -16,9 +16,20 @@ Pick a partner (name, Store ID or Store Address ID), a current period and a comp
 | Funnel | `perseus_store_metrics__store_address_metrics` | impressions → visits → cart → checkout → order |
 | Operations | `vendor_northstar_metrics_order_level_join` | delivery time, prep time, AWTP, % cancelled by partner, % WMI |
 | By City Tier | all | the same metrics split into WARSAW / LARGE / MEDIUM / SMALL |
+| Cities & Branches | `order_descriptors_v3`, Promos OKR, Northstar | every city and every store address: orders, GMV, AOV, new customers, % promo, partner discounts, delivery time, % cancelled by partner |
+| Menu | `bought_products_looker__bought_products` | every product: sales value, share, orders, quantity, avg price, days on sale, sales per day on sale; type Core / LTO / New / Not sold now |
 | Data Health | all | monthly audit of every source table (see below) |
 
-Every tab shows a daily chart (comparison aligned by day) and a tier table.
+Every tab shows a daily chart (comparison aligned by day) and a tier table. The line at the bottom of each
+KPI card is the daily trend in the current period.
+
+All tables sort by clicking a column and show the change in value (Δ) and in % (Δ %); "new" means the
+comparison period was 0. **Export to Excel** (button next to the period chips) downloads one file with
+sheets Summary, By tier, Cities, Branches, Menu and Daily (full tables, no row limit).
+
+Menu product types: **LTO / limited** = on sale for less than 60% of the current period's days;
+**New** = not sold in the comparison period; **Core** = everything else sold now; **Not sold now** = only in
+the comparison period. "Sales / day on sale" compares LTOs with always-on products fairly.
 
 ## What changed vs the old sheet
 

@@ -46,6 +46,12 @@ var DD_SOURCES = {
     dateExpr: 'DATE(p_session_start_date)',
     reliableFrom: '2026-01-01'
   },
+  menu: {
+    label: 'Menu (bought products)',
+    table: 'bought_products_looker__bought_products',
+    dateExpr: 'DATE(CAST(p_creation_date AS TIMESTAMP))',
+    reliableFrom: null // jeszcze nie sprawdzone; patrz Data Health
+  },
   ops: {
     label: 'Operations (Northstar)',
     table: 'vendor_northstar_metrics_order_level_join__order_level_northstar_metrics_join',

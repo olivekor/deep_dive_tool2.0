@@ -88,6 +88,18 @@ function healthQueries_() {
       "FROM " + tbl_('ops') + " o\n" +
       "WHERE o.country_code = @country AND DATE(o.p_created_date) >= @since\n" +
       "GROUP BY 1 ORDER BY 1",
+    menu:
+      "SELECT " + month('DATE(CAST(b.p_creation_date AS TIMESTAMP))') + " AS month,\n" +
+      "  COUNT(DISTINCT DATE(CAST(b.p_creation_date AS TIMESTAMP))) AS days,\n" +
+      "  CAST(MIN(DATE(CAST(b.p_creation_date AS TIMESTAMP))) AS STRING) AS first_day,\n" +
+      "  COUNT(*) AS row_count,\n" +
+      "  COUNT(DISTINCT b.delivered_order_id) AS orders_with_products,\n" +
+      "  COUNT(DISTINCT b.product_name) AS products,\n" +
+      "  SUM(b.products_value_delivered) AS value_pln\n" +
+      "FROM " + tbl_('menu') + " b\n" +
+      "WHERE DATE(CAST(b.p_creation_date AS TIMESTAMP)) >= @since\n" +
+      "  AND b.order_city_code IN (SELECT city_code FROM `" + DD_DATASET + ".geography__cities_v2` WHERE country_code = @country)\n" +
+      "GROUP BY 1 ORDER BY 1",
     // Rozbicie zamówień z ostatniego pełnego miesiąca po statusie i wertykale:
     // wyjaśnia, czemu order_descriptors (delivered) jest niżej niż Promos OKR na poziomie kraju.
     orders_status:

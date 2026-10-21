@@ -8,6 +8,7 @@
 
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
   <style>
@@ -88,6 +89,10 @@
     table.dd th:first-child, table.dd td:first-child { text-align: left; }
     table.dd td { text-align: right; padding: 8px 10px; border-bottom: 1px solid #F3F0E9; white-space: nowrap; }
     table.dd tr:hover td { background: #FCFBF8; }
+    table.sticky-head th { position: sticky; top: 0; background: #fff; z-index: 2; }
+    table.sticky-head td:first-child, table.sticky-head th:first-child { position: sticky; left: 0; background: #fff; z-index: 1; box-shadow: 1px 0 0 var(--line); }
+    table.sticky-head th:first-child { z-index: 3; }
+    table.sticky-head tr:hover td:first-child { background: #FCFBF8; }
     table.dd tr.total td { font-weight: 800; border-top: 1px solid var(--line); border-bottom: 0; }
     table.dd tr.unreliable td { color: #B8B4AA; }
     table.dd tr.incomplete td:first-child::after { content: ' · incomplete'; color: #B07A00; font-size: .65rem; }
@@ -232,6 +237,8 @@ var ICONS = {
   funnel: '<path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/>',
   ops: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   tiers: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  places: '<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/>',
+  menu: '<path d="M4 3v8a3 3 0 0 0 6 0V3M7 3v18M17 21V3c-2 0-4 2-4 6v5h4"/>',
   health: '<path d="M3 12h4l3-8 4 16 3-8h4"/>'
 };
 var TABS = [
@@ -241,6 +248,8 @@ var TABS = [
   { id: 'funnel', label: 'Funnel' },
   { id: 'ops', label: 'Operations' },
   { id: 'tiers', label: 'By City Tier' },
+  { id: 'places', label: 'Cities & Branches' },
+  { id: 'menu', label: 'Menu' },
   { id: 'health', label: 'Data Health' }
 ];
 
@@ -331,7 +340,7 @@ var TAB_METRICS = {
 
 var TIER_METRICS = {
   overview: ['orders', 'gmv', 'aov', 'ncStore'],
-  promo: ['promoOrders', 'promoShare', 'promoGmv', 'discPartner'],
+  promo: ['promoOrders', 'promoShare', 'promoGmv', 'discPartner', 'primeOrders', 'primeShare'],
   ads: ['adImpr', 'adClicks', 'adOrders', 'adPartner', 'roas'],
   funnel: ['fImpr', 'fVisits', 'fOrders', 'fCvr'],
   ops: ['cdt', 'prep', 'cdtp', 'wmi']
@@ -514,6 +523,8 @@ function renderTab() {
   if (APP.tab === 'health') { document.getElementById('emptyState').classList.add('hidden'); renderHealth(body); return; }
   if (!APP.data) { body.innerHTML = ''; document.getElementById('emptyState').classList.remove('hidden'); return; }
   if (APP.tab === 'tiers') { renderTiers(body); return; }
+  if (APP.tab === 'places') { renderPlaces(body); return; }
+  if (APP.tab === 'menu') { renderMenu(body); return; }
 
   var keys = TAB_METRICS[APP.tab];
   var html = partnerHeader() + sourceBanner(keys) +
@@ -545,7 +556,9 @@ function partnerHeader() {
     '<div class="text-2xl sm:text-3xl font-extrabold tracking-tight truncate">' + esc(title) + '</div></div>' +
     '<div class="flex flex-wrap gap-2 text-[11px] font-semibold">' +
     '<span class="px-3 py-1.5 rounded-full" style="background:var(--yellow)">' + p.current.from + ' → ' + p.current.to + ' · ' + days(p.current) + 'd</span>' +
-    '<span class="px-3 py-1.5 rounded-full bg-white border" style="border-color:var(--line)">vs ' + p.comparison.from + ' → ' + p.comparison.to + '</span></div></div>';
+    '<span class="px-3 py-1.5 rounded-full bg-white border" style="border-color:var(--line)">vs ' + p.comparison.from + ' → ' + p.comparison.to + '</span>' +
+    '<button type="button" onclick="exportExcel()" class="px-3 py-1.5 rounded-full text-white flex items-center gap-1.5" style="background:var(--ink)">' +
+    '<svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Export to Excel</button></div></div>';
 }
 
 /* Dzienna seria metryki: łączy dzienne wiersze wszystkich źródeł po dacie */
@@ -594,7 +607,7 @@ function totalsFor(period, tier) {
   var t = {};
   Object.keys(APP.data.sections).forEach(function(src) {
     var d = APP.data.sections[src].data;
-    var block = d ? (tier ? (d.tiers[period] || {})[tier] : d.totals[period]) : null;
+    var block = d && d.totals ? (tier ? (d.tiers[period] || {})[tier] : d.totals[period]) : null;
     t[src] = block || {};
   });
   return t;
@@ -660,7 +673,7 @@ function kpiCard(key, hero) {
   return '<div class="kpi' + (hero ? ' hero' : '') + '"' + (m.hint ? ' title="' + esc(m.hint) + '"' : '') + '>' +
     '<div class="label flex justify-between gap-2"><span>' + m.label + '</span>' + (cur.st.status === 'partial' ? statusChip(cur.st) : '') + '</div>' +
     '<div class="value">' + fmt(cur.v, m.fmt) + '</div><div class="cmp">' + cmpTxt + '</div>' +
-    '<div class="spark"><canvas id="spark-' + key + '" data-hero="' + (hero ? 1 : 0) + '"></canvas></div></div>';
+    '<div class="spark" title="Daily trend in the current period"><canvas id="spark-' + key + '" data-hero="' + (hero ? 1 : 0) + '"></canvas></div></div>';
 }
 
 function isOff(st) { return st.status === 'unavailable' || st.status === 'error' || st.status === 'nodata'; }
@@ -696,25 +709,356 @@ function sourceBanner(keys) {
    TIER TABLES
    ========================================================= */
 var TIER_COLORS = { WARSAW: '#1D1D1B', LARGE: '#00A082', MEDIUM: '#FFC244', SMALL: '#B8B4AA' };
-function tierTable(keys, title) {
+
+/* =========================================================
+   TABELE: sortowane po kliknięciu nagłówka, z różnicą wartościową i %.
+   Każda metryka daje 3 kolumny: bieżąca wartość, Δ (wartościowo), Δ %.
+   ========================================================= */
+APP.tables = {};
+
+// Zmiana wartościowa i procentowa; dla metryk % różnica w pp
+function deltaParts(cur, cmp, key) {
+  var m = M[key], isRatio = m.fmt === 'pct';
+  if (cur === null || cur === undefined || !isFinite(cur)) return { d: null, dp: null };
+  if (cmp === null || cmp === undefined || !isFinite(cmp)) return { d: null, dp: null };
+  return { d: cur - cmp, dp: isRatio ? null : (cmp === 0 ? (cur === 0 ? 0 : Infinity) : cur / cmp - 1) };
+}
+
+function fmtDelta(d, key) {
+  if (d === null || d === undefined || !isFinite(d)) return '<span class="text-[color:var(--cmp)]">–</span>';
+  var m = M[key], good = m.better === 'down' ? d < 0 : d > 0, flat = Math.abs(d) < 1e-9;
+  var txt;
+  if (m.fmt === 'pct') txt = NF2.format(d * 100) + ' pp';
+  else if (m.fmt === 'pln' || m.fmt === 'pln2') txt = (m.fmt === 'pln' ? NF0 : NF2).format(d) + ' zł';
+  else if (m.fmt === 'min') txt = NF2.format(d) + ' min';
+  else if (m.fmt === 'x') txt = NF2.format(d) + '×';
+  else txt = NF0.format(d);
+  if (d > 0) txt = '+' + txt;
+  return '<span class="' + (flat ? 'text-[color:var(--muted)]' : (good ? 'delta-up' : 'delta-down')) + '">' + txt + '</span>';
+}
+
+function fmtDeltaPct(dp, d, key) {
+  if (dp === Infinity) return '<span class="pill pill-up">new</span>';
+  if (dp === null || dp === undefined || !isFinite(dp)) return '<span class="text-[color:var(--cmp)]">–</span>';
+  var m = M[key], good = m.better === 'down' ? dp < 0 : dp > 0, flat = Math.abs(dp) < 0.0005;
+  return '<span class="pill ' + (flat ? 'pill-flat' : (good ? 'pill-up' : 'pill-down')) + '">' + (dp > 0 ? '+' : '') + NF2.format(dp * 100) + '%</span>';
+}
+
+// Kolumny dla listy metryk; wiersz musi mieć row.cur[key], row.cmp[key]
+function metricColumns(keys) {
+  var cols = [];
+  keys.forEach(function(k) {
+    cols.push({ id: k, label: M[k].label, value: function(r) { return r.cur[k]; }, html: function(r) { return fmt(r.cur[k], M[k].fmt); } });
+    cols.push({ id: k + '_d', label: 'Δ', title: M[k].label + ': change in value', value: function(r) { return deltaParts(r.cur[k], r.cmp[k], k).d; },
+      html: function(r) { return fmtDelta(deltaParts(r.cur[k], r.cmp[k], k).d, k); } });
+    if (M[k].fmt !== 'pct') cols.push({ id: k + '_dp', label: 'Δ %', title: M[k].label + ': change in %', value: function(r) { var x = deltaParts(r.cur[k], r.cmp[k], k).dp; return x === Infinity ? 1e12 : x; },
+      html: function(r) { var p = deltaParts(r.cur[k], r.cmp[k], k); return fmtDeltaPct(p.dp, p.d, k); } });
+  });
+  return cols;
+}
+
+/*
+ * spec = { id, title, subtitle, cols: [{id,label,value(r),html(r),title}], rows, footer (wiersz bez sortowania),
+ *          defaultSort: {col, dir}, limit, toolbar (html) }
+ */
+function dataTable(spec) {
+  APP.tables[spec.id] = spec;
+  if (!APP.sort) APP.sort = {};
+  if (!APP.sort[spec.id] && spec.defaultSort) APP.sort[spec.id] = spec.defaultSort;
+  return '<div class="glovo-card p-5 mt-3"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><div class="section-title">' + spec.title + '</div>' +
+    (spec.subtitle ? '<div class="text-[11px] text-[color:var(--muted)] mt-0.5">' + spec.subtitle + '</div>' : '') + '</div>' + (spec.toolbar || '') + '</div>' +
+    '<div class="overflow-x-auto max-h-[560px]" id="tbl-' + spec.id + '">' + tableInner(spec) + '</div></div>';
+}
+
+function tableInner(spec) {
+  var st = (APP.sort || {})[spec.id];
+  var rows = spec.rows.slice();
+  if (spec.filter) rows = rows.filter(spec.filter);
+  if (st) {
+    var col = spec.cols.filter(function(c) { return c.id === st.col; })[0];
+    if (col) rows.sort(function(a, b) {
+      var x = col.value(a), y = col.value(b);
+      var xn = x === null || x === undefined || (typeof x === 'number' && isNaN(x)), yn = y === null || y === undefined || (typeof y === 'number' && isNaN(y));
+      if (xn && yn) return 0; if (xn) return 1; if (yn) return -1;
+      if (typeof x === 'string') return st.dir * x.localeCompare(y, 'pl');
+      return st.dir * (x - y);
+    });
+  }
+  var total = rows.length;
+  if (spec.limit && rows.length > spec.limit) rows = rows.slice(0, spec.limit);
+  var head = '<tr>' + spec.cols.map(function(c) {
+    var on = st && st.col === c.id;
+    return '<th class="cursor-pointer select-none hover:text-[color:var(--ink)]' + (on ? ' text-[color:var(--ink)]' : '') + '" title="' + esc(c.title || 'Sort by ' + c.label) +
+      '" onclick="sortTable(\'' + spec.id + '\',\'' + c.id + '\')">' + c.label + (on ? (st.dir > 0 ? ' ↑' : ' ↓') : '') + '</th>';
+  }).join('') + '</tr>';
+  var body = rows.map(function(r) { return '<tr>' + spec.cols.map(function(c) { return '<td>' + c.html(r) + '</td>'; }).join('') + '</tr>'; }).join('');
+  var foot = spec.footer ? '<tr class="total">' + spec.cols.map(function(c) { return '<td>' + c.html(spec.footer) + '</td>'; }).join('') + '</tr>' : '';
+  var more = spec.limit && total > spec.limit ? '<div class="text-[11px] text-[color:var(--muted)] mt-2">Showing top ' + spec.limit + ' of ' + total + ' rows (sorted). Export to Excel for all.</div>' : '';
+  return '<table class="dd sticky-head">' + head + body + foot + '</table>' + more;
+}
+
+function sortTable(id, col) {
+  var st = APP.sort[id];
+  APP.sort[id] = { col: col, dir: st && st.col === col ? -st.dir : -1 }; // pierwsze kliknięcie: malejąco
+  document.getElementById('tbl-' + id).innerHTML = tableInner(APP.tables[id]);
+}
+
+function refreshTable(id) { document.getElementById('tbl-' + id).innerHTML = tableInner(APP.tables[id]); }
+
+/* ---------- tiery ---------- */
+function tierRows(keys) {
   var tiers = APP.init ? APP.init.tiers : ['WARSAW', 'LARGE', 'MEDIUM', 'SMALL'];
-  var head = '<tr><th>Tier</th>' + keys.map(function(k) { return '<th>' + M[k].label + '</th><th>Δ</th>'; }).join('') + '</tr>';
-  var row = function(label, tier, cls) {
-    var dot = tier ? '<span class="tier-dot" style="background:' + TIER_COLORS[tier] + '"></span>' : '';
-    return '<tr class="' + (cls || '') + '"><td>' + dot + label + '</td>' + keys.map(function(k) {
-      var c = metricValue(k, 'current', tier), p = metricValue(k, 'comparison', tier);
-      return '<td>' + fmt(c.v, M[k].fmt) + '</td><td>' + deltaHtml(c.v, p.v, M[k].better, M[k].fmt === 'pct') + '</td>';
-    }).join('') + '</tr>';
+  var mk = function(label, tier) {
+    var r = { label: label, tier: tier, cur: {}, cmp: {} };
+    keys.forEach(function(k) { r.cur[k] = metricValue(k, 'current', tier).v; r.cmp[k] = metricValue(k, 'comparison', tier).v; });
+    return r;
   };
-  return '<div class="glovo-card p-5 mt-3"><div class="section-title mb-2">' + title +
-    '</div><div class="overflow-x-auto"><table class="dd">' + head +
-    tiers.map(function(t) { return row(t, t); }).join('') + row('Total', null, 'total') + '</table></div></div>';
+  return { rows: tiers.map(function(t) { return mk(t, t); }), total: mk('Total', null) };
+}
+
+function tierTable(keys, title, id) {
+  var tr = tierRows(keys);
+  var cols = [{ id: 'label', label: 'Tier', value: function(r) { return (APP.init ? APP.init.tiers : []).indexOf(r.tier); },
+    html: function(r) { return (r.tier ? '<span class="tier-dot" style="background:' + TIER_COLORS[r.tier] + '"></span>' : '') + esc(r.label); } }].concat(metricColumns(keys));
+  return dataTable({ id: id || ('tier-' + APP.tab), title: title, cols: cols, rows: tr.rows, footer: tr.total,
+    subtitle: 'Click a column to sort. Δ = change vs comparison period.' });
 }
 
 function renderTiers(body) {
-  body.innerHTML = ['overview', 'promo', 'ads', 'funnel', 'ops'].map(function(t) {
-    return tierTable(TIER_METRICS[t], TABS.filter(function(x) { return x.id === t; })[0].label);
+  body.innerHTML = '<div class="fade-in">' + partnerHeader() + ['overview', 'promo', 'ads', 'funnel', 'ops'].map(function(t) {
+    return tierTable(TIER_METRICS[t], TABS.filter(function(x) { return x.id === t; })[0].label, 'tiers-' + t);
+  }).join('') + '</div>';
+}
+
+/* ---------- miasta i oddziały ---------- */
+var PLACE_METRICS = ['orders', 'gmv', 'aov', 'ncStore', 'promoShare', 'discPartner', 'cdt', 'cdtp'];
+
+function branchT(b) { b = b || {}; return { orders: b, promo: b, ops: b, ads: {}, funnel: {} }; }
+
+function placeValue(key, period, b) {
+  var st = metricStatus(key, period);
+  if (isOff(st) || !b) return null;
+  var v = null;
+  try { v = M[key].f(branchT(b)); } catch (e) {}
+  return (v === undefined || !isFinite(v)) ? null : v;
+}
+
+function sumRows(list) {
+  var out = {};
+  list.forEach(function(r) { Object.keys(r).forEach(function(k) { if (typeof r[k] === 'number') out[k] = (out[k] || 0) + r[k]; }); });
+  return out;
+}
+
+function placeRows(level) {
+  var br = APP.data.branches || {};
+  var group = function(list) {
+    var map = {};
+    (list || []).forEach(function(b) {
+      var key = level === 'city' ? (b.city || b.city_code || '?') : b.address_id;
+      (map[key] = map[key] || []).push(b);
+    });
+    return map;
+  };
+  var cur = group(br.current), cmp = group(br.comparison);
+  var keys = {};
+  Object.keys(cur).forEach(function(k) { keys[k] = 1; });
+  Object.keys(cmp).forEach(function(k) { keys[k] = 1; });
+  return Object.keys(keys).map(function(k) {
+    var c = cur[k] ? sumRows(cur[k]) : null, p = cmp[k] ? sumRows(cmp[k]) : null;
+    var any = (cur[k] || cmp[k])[0];
+    var r = { key: k, city: any.city || any.city_code || '?', tier: tierOf(any.city_code), branches: (cur[k] || []).length, cur: {}, cmp: {} };
+    PLACE_METRICS.forEach(function(m) { r.cur[m] = placeValue(m, 'current', c); r.cmp[m] = placeValue(m, 'comparison', p); });
+    return r;
+  });
+}
+
+function tierOf(code) {
+  var t = APP.init && APP.init.tierCities;
+  if (t) for (var k in t) if (t[k].indexOf(code) !== -1) return k;
+  return code === 'WAW' ? 'WARSAW' : null;
+}
+
+function renderPlaces(body) {
+  var br = APP.data.branches || {};
+  var errs = Object.keys(br.errors || {});
+  var placeLabel = function(r) { return (r.tier ? '<span class="tier-dot" style="background:' + TIER_COLORS[r.tier] + '"></span>' : '') + esc(r.city); };
+  var cityCols = [
+    { id: 'city', label: 'City', value: function(r) { return r.city; }, html: placeLabel },
+    { id: 'branches', label: 'Branches', value: function(r) { return r.branches; }, html: function(r) { return NF0.format(r.branches); } }
+  ].concat(metricColumns(PLACE_METRICS));
+  var branchCols = [
+    { id: 'key', label: 'Address ID', value: function(r) { return r.key; }, html: function(r) { return esc(r.key); } },
+    { id: 'city', label: 'City', value: function(r) { return r.city; }, html: placeLabel }
+  ].concat(metricColumns(PLACE_METRICS));
+  var search = '<input type="text" placeholder="Filter by city or ID…" class="field text-xs" oninput="APP.placeFilter=this.value.toLowerCase();refreshTable(\'branches\')" value="' + esc(APP.placeFilter || '') + '">';
+  var filter = function(r) { var q = APP.placeFilter; return !q || r.city.toLowerCase().indexOf(q) !== -1 || String(r.key).indexOf(q) !== -1; };
+  body.innerHTML = '<div class="fade-in">' + partnerHeader() +
+    (errs.length ? '<div class="mb-3 rounded-2xl text-xs p-4" style="background:#FDECEC;color:#B42318">Some branch queries failed: ' + esc(errs.map(function(k) { return k + ': ' + br.errors[k]; }).join(' · ')) + '</div>' : '') +
+    dataTable({ id: 'cities', title: 'Cities', subtitle: 'Best and worst performing cities. Click a column to sort; Δ = change vs comparison.',
+      cols: cityCols, rows: placeRows('city'), defaultSort: { col: 'gmv', dir: -1 } }) +
+    dataTable({ id: 'branches', title: 'Branches (store addresses)', subtitle: 'Every store address of the partner.',
+      cols: branchCols, rows: placeRows('branch'), defaultSort: { col: 'gmv', dir: -1 }, limit: 300, toolbar: search, filter: filter }) +
+    '</div>';
+}
+
+/* ---------- menu ---------- */
+var MENU_SEGMENTS = {
+  core: { label: 'Core', cls: 'pill-flat', hint: 'Sold in both periods, most of the time' },
+  lto: { label: 'LTO / limited', cls: 'pill-up', hint: 'On sale for less than 60% of the current period' },
+  'new': { label: 'New', cls: 'pill-up', hint: 'Not sold in the comparison period' },
+  gone: { label: 'Not sold now', cls: 'pill-down', hint: 'Sold only in the comparison period' }
+};
+
+function periodDays(p) { var x = APP.data.request.periods[p]; return Math.round((parseIso(x.to) - parseIso(x.from)) / 86400000) + 1; }
+
+function menuRows() {
+  var sec = APP.data.sections.menu;
+  if (!sec || !sec.data) return [];
+  var map = {};
+  sec.data.products.forEach(function(r) {
+    var x = map[r.product] = map[r.product] || { product: r.product, cur: null, cmp: null };
+    x[r.period === 'current' ? 'cur' : 'cmp'] = r;
+  });
+  var totCur = 0, totCmp = 0;
+  Object.keys(map).forEach(function(k) { if (map[k].cur) totCur += map[k].cur.value_pln; if (map[k].cmp) totCmp += map[k].cmp.value_pln; });
+  var days = periodDays('current');
+  return Object.keys(map).map(function(k) {
+    var x = map[k], c = x.cur || {}, p = x.cmp || {};
+    var seg = !x.cur ? 'gone' : (c.days_sold < 0.6 * days ? 'lto' : (!x.cmp ? 'new' : 'core'));
+    return {
+      product: k, seg: seg, days: c.days_sold || 0, first: c.first_sold || '', last: c.last_sold || '',
+      cur: { value: x.cur ? c.value_pln : 0, orders: x.cur ? c.orders : 0, qty: x.cur ? c.quantity : 0,
+        price: div(c.value_pln, c.quantity), share: div(c.value_pln, totCur), perDay: div(c.value_pln, c.days_sold) },
+      cmp: { value: x.cmp ? p.value_pln : 0, orders: x.cmp ? p.orders : 0, qty: x.cmp ? p.quantity : 0,
+        price: div(p.value_pln, p.quantity), share: div(p.value_pln, totCmp), perDay: div(p.value_pln, p.days_sold) }
+    };
+  });
+}
+
+// metryki menu w formacie M, żeby działały metricColumns()
+M.mValue = { label: 'Sales value', fmt: 'pln', src: ['menu'], f: function() {} };
+M.mOrders = { label: 'Orders', fmt: 'n', src: ['menu'], f: function() {} };
+M.mQty = { label: 'Quantity', fmt: 'n', src: ['menu'], f: function() {} };
+M.mPrice = { label: 'Avg. price', fmt: 'pln2', src: ['menu'], f: function() {} };
+M.mShare = { label: 'Share of sales', fmt: 'pct', src: ['menu'], f: function() {} };
+M.mPerDay = { label: 'Sales / day on sale', fmt: 'pln', src: ['menu'], hint: 'Fair way to compare LTOs with always-on products', f: function() {} };
+var MENU_MAP = { mValue: 'value', mOrders: 'orders', mQty: 'qty', mPrice: 'price', mShare: 'share', mPerDay: 'perDay' };
+
+function menuView(rows) {
+  // metricColumns czyta r.cur[key]; mapujemy klucze M -> pola wiersza
+  return rows.map(function(r) {
+    var v = { product: r.product, seg: r.seg, days: r.days, first: r.first, last: r.last, cur: {}, cmp: {} };
+    Object.keys(MENU_MAP).forEach(function(k) { v.cur[k] = r.cur[MENU_MAP[k]]; v.cmp[k] = r.cmp[MENU_MAP[k]]; });
+    return v;
+  });
+}
+
+function renderMenu(body) {
+  var sec = APP.data.sections.menu;
+  var head = '<div class="fade-in">' + partnerHeader();
+  if (!sec || sec.error) { body.innerHTML = head + '<div class="glovo-card p-8 text-sm">' + statusChip({ status: 'error' }) + ' ' + esc(sec ? sec.error : 'no data') + '</div></div>'; return; }
+  var rows = menuView(menuRows());
+  var seg = APP.menuSeg || 'all';
+  // podsumowanie segmentów: LTO vs core vs nowości
+  var segSum = Object.keys(MENU_SEGMENTS).map(function(s) {
+    var list = rows.filter(function(r) { return r.seg === s; });
+    // "Not sold now": pokazujemy sprzedaż z okresu porównawczego
+    var side = s === 'gone' ? 'cmp' : 'cur';
+    var val = list.reduce(function(a, r) { return a + (r[side].mValue || 0); }, 0);
+    var tot = rows.reduce(function(a, r) { return a + (r[side].mValue || 0); }, 0);
+    var dayVals = list.map(function(r) { return r[side].mPerDay; }).filter(function(v) { return v; });
+    var avgDay = dayVals.length ? dayVals.reduce(function(a, b) { return a + b; }, 0) / dayVals.length : null;
+    return '<div class="kpi cursor-pointer' + (seg === s ? ' hero' : '') + '" onclick="APP.menuSeg=(APP.menuSeg===\'' + s + '\'?\'all\':\'' + s + '\');renderTab()" title="' + esc(MENU_SEGMENTS[s].hint) + '">' +
+      '<div class="label">' + MENU_SEGMENTS[s].label + ' · ' + list.length + ' products</div>' +
+      '<div class="value">' + fmt(val, 'pln') + '</div>' +
+      '<div class="cmp"><span class="pill pill-flat">' + fmt(div(val, tot), 'pct') + ' of sales' + (s === 'gone' ? ' in comparison' : '') + '</span><span>avg ' + fmt(avgDay, 'pln') + ' / day on sale</span></div></div>';
   }).join('');
+  var cols = [
+    { id: 'product', label: 'Product', value: function(r) { return r.product; }, html: function(r) { return '<span class="whitespace-normal inline-block min-w-[220px]">' + esc(r.product) + '</span>'; } },
+    { id: 'seg', label: 'Type', value: function(r) { return r.seg; }, html: function(r) { var s = MENU_SEGMENTS[r.seg]; return '<span class="pill ' + s.cls + '" title="' + esc(s.hint) + '">' + s.label + '</span>'; } },
+    { id: 'days', label: 'Days on sale', value: function(r) { return r.days; }, html: function(r) { return r.days ? NF0.format(r.days) + ' <span class="text-[10px] text-[color:var(--muted)]">' + r.first.slice(5) + '→' + r.last.slice(5) + '</span>' : '–'; } }
+  ].concat(metricColumns(['mValue', 'mShare', 'mOrders', 'mQty', 'mPrice', 'mPerDay']));
+  var search = '<input type="text" placeholder="Search product…" class="field text-xs" oninput="APP.menuFilter=this.value.toLowerCase();refreshTable(\'menu\')" value="' + esc(APP.menuFilter || '') + '">';
+  var filter = function(r) {
+    if (seg !== 'all' && r.seg !== seg) return false;
+    var q = APP.menuFilter; return !q || r.product.toLowerCase().indexOf(q) !== -1;
+  };
+  body.innerHTML = head + sourceBanner(['mValue']) +
+    '<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">' + segSum + '</div>' +
+    dataTable({ id: 'menu', title: 'Products' + (seg !== 'all' ? ': ' + MENU_SEGMENTS[seg].label : ''),
+      subtitle: 'Click a card above to filter by type. "Sales / day on sale" compares LTOs fairly with always-on products.',
+      cols: cols, rows: rows, defaultSort: { col: 'mValue', dir: -1 }, limit: 300, toolbar: search, filter: filter }) + '</div>';
+}
+
+/* =========================================================
+   EXPORT DO EXCELA (SheetJS)
+   ========================================================= */
+function exportExcel() {
+  if (typeof XLSX === 'undefined') { setStatus('<span class="chip chip-err">Export</span> Excel library did not load.'); return; }
+  var wb = XLSX.utils.book_new();
+  var r = APP.data.request;
+  var add = function(name, aoa) { XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name); };
+  // >= 1: 2 miejsca po przecinku; ułamki (udziały, % zmiany) z większą precyzją
+  var num = function(v) { return v === null || v === undefined || !isFinite(v) ? '' : (Math.abs(v) >= 1 ? Math.round(v * 100) / 100 : Math.round(v * 1e4) / 1e4); };
+  var dp = function(c, p, k) { var d = deltaParts(c, p, k); return [num(d.d), d.dp === Infinity ? 'new' : num(d.dp)]; };
+
+  // Summary
+  var seen = {}, keys = [];
+  ['overview', 'promo', 'ads', 'funnel', 'ops'].forEach(function(t) { TAB_METRICS[t].forEach(function(k) { if (!seen[k]) { seen[k] = 1; keys.push(k); } }); });
+  var info = [['Partner / IDs', r.values.join(', ')], ['Current', r.periods.current.from + ' → ' + r.periods.current.to],
+    ['Comparison', r.periods.comparison.from + ' → ' + r.periods.comparison.to], ['Generated', new Date(APP.data.generatedAt).toLocaleString('pl-PL')], []];
+  add('Summary', info.concat([['Metric', 'Current', 'Comparison', 'Δ', 'Δ %', 'Data status']]).concat(keys.map(function(k) {
+    var c = metricValue(k, 'current'), p = metricValue(k, 'comparison');
+    return [M[k].label, num(c.v), num(p.v)].concat(dp(c.v, p.v, k)).concat([c.st.status === 'ok' && p.st.status === 'ok' ? '' : c.st.status + ' / ' + p.st.status]);
+  })));
+
+  // Tiers
+  var tierAoa = [['Tier', 'Metric', 'Current', 'Comparison', 'Δ', 'Δ %']];
+  ['overview', 'promo', 'ads', 'funnel', 'ops'].forEach(function(t) {
+    var tr = tierRows(TIER_METRICS[t]);
+    tr.rows.concat([tr.total]).forEach(function(row) {
+      TIER_METRICS[t].forEach(function(k) { tierAoa.push([row.label, M[k].label, num(row.cur[k]), num(row.cmp[k])].concat(dp(row.cur[k], row.cmp[k], k))); });
+    });
+  });
+  add('By tier', tierAoa);
+
+  // Miasta / oddziały / menu: pełne tabele (bez limitu wierszy)
+  var placeAoa = function(level) {
+    var head = [level === 'city' ? 'City' : 'Address ID'].concat(level === 'city' ? [] : ['City']);
+    PLACE_METRICS.forEach(function(k) { head.push(M[k].label, M[k].label + ' (comparison)', M[k].label + ' Δ', M[k].label + ' Δ %'); });
+    return [head].concat(placeRows(level).map(function(x) {
+      var row = [x.key].concat(level === 'city' ? [] : [x.city]);
+      PLACE_METRICS.forEach(function(k) { row.push(num(x.cur[k]), num(x.cmp[k])); row = row.concat(dp(x.cur[k], x.cmp[k], k)); });
+      return row;
+    }));
+  };
+  add('Cities', placeAoa('city'));
+  add('Branches', placeAoa('branch'));
+
+  var mk = ['mValue', 'mShare', 'mOrders', 'mQty', 'mPrice', 'mPerDay'];
+  var menuHead = ['Product', 'Type', 'Days on sale', 'First sold', 'Last sold'];
+  mk.forEach(function(k) { menuHead.push(M[k].label, M[k].label + ' (comparison)', M[k].label + ' Δ', M[k].label + ' Δ %'); });
+  add('Menu', [menuHead].concat(menuView(menuRows()).map(function(x) {
+    var row = [x.product, MENU_SEGMENTS[x.seg].label, x.days, x.first, x.last];
+    mk.forEach(function(k) { row.push(num(x.cur[k]), num(x.cmp[k])); row = row.concat(dp(x.cur[k], x.cmp[k], k)); });
+    return row;
+  })));
+
+  // Dziennie (bieżący okres)
+  var daily = {};
+  ['orders', 'promo', 'ads', 'funnel', 'ops'].forEach(function(s) {
+    var sec = APP.data.sections[s];
+    ((sec.data && sec.data.daily.current) || []).forEach(function(d) { daily[d.d] = daily[d.d] || { d: d.d }; daily[d.d][s] = d; });
+  });
+  var dk = [['orders', 'orders', 'Orders'], ['orders', 'gmv_pln', 'GMV'], ['orders', 'basket_pln', 'Basket value'], ['orders', 'nc_store', 'New customers'],
+    ['promo', 'promo_orders', 'Promo orders'], ['promo', 'discounts_pln', 'Promo discounts'], ['ads', 'spend_pln', 'Ad spend'],
+    ['ads', 'partner_cost_pln', 'Partner ad investment'], ['ads', 'ad_gmv_pln', 'Ad GMV'], ['funnel', 'store_visits', 'Store visits'], ['funnel', 'orders_created', 'Orders created (Perseus)']];
+  add('Daily', [['Date'].concat(dk.map(function(x) { return x[2]; }))].concat(Object.keys(daily).sort().map(function(d) {
+    return [d].concat(dk.map(function(x) { var row = daily[d][x[0]]; return row ? num(row[x[1]]) : ''; }));
+  })));
+
+  var name = (r.filterMode === 'name' ? r.values.join('_') : r.filterMode) + '_' + r.periods.current.from + '_' + r.periods.current.to;
+  XLSX.writeFile(wb, 'DeepDive_' + name.replace(/[^\w\-]+/g, '_') + '.xlsx');
 }
 
 /* =========================================================
@@ -786,11 +1130,12 @@ function drawDailyChart(canvasId, spec) {
    DATA HEALTH
    ========================================================= */
 var HEALTH_SRC = {
-  orders: 'orders', first_orders: null, promo: 'promo', ads: 'ads', funnel: 'funnel', ops: 'ops'
+  orders: 'orders', first_orders: null, promo: 'promo', ads: 'ads', funnel: 'funnel', ops: 'ops', menu: 'menu'
 };
 var HEALTH_LABELS = {
   orders: 'Orders: order_descriptors_v3', first_orders: 'New customers: first_order_levels', promo: 'Promos OKR tracker',
-  ads: 'Ads: partner_daily_metrics', funnel: 'Perseus funnel (PL addresses)', ops: 'Northstar operations'
+  ads: 'Ads: partner_daily_metrics', funnel: 'Perseus funnel (PL addresses)', ops: 'Northstar operations',
+  menu: 'Menu: bought_products_looker'
 };
 var HEALTH_SRC_STATUS = 'orders_status';
 
@@ -950,7 +1295,7 @@ function saveSettingsUi() {
    ========================================================= */
 var MOCK = (function() {
   var tiers = ['WARSAW', 'LARGE', 'MEDIUM', 'SMALL'];
-  var srcs = { orders: '2026-01-01', promo: null, ads: '2026-01-01', funnel: '2026-01-01', ops: '2026-01-01' };
+  var srcs = { orders: '2024-07-01', promo: null, ads: '2025-04-01', funnel: '2026-01-01', ops: '2024-07-01', menu: null };
   function rnd(seed) { var x = Math.sin(seed) * 10000; return x - Math.floor(x); }
   function days(from, to) { var out = [], d = parseIso(from); while (iso(d) <= to) { out.push(iso(d)); d = addDays(d, 1); } return out; }
   function build(req) {
@@ -984,6 +1329,30 @@ var MOCK = (function() {
       ops: gen('ops', function(w) { var o = 390 * w; return { all_orders: o, delivered_orders: o * .97, cancelled_by_partner: o * .006, wmi_orders: o * .018, awtp_sum: o * 2.7, awtp_n: o, cdt_sum: o * 33, cdt_n: o, prep_sum: o * 18.5, prep_n: o }; })
     };
     var out = { request: { filterMode: req.filterMode, values: req.values, periods: { current: { from: req.curFrom, to: req.curTo }, comparison: { from: req.cmpFrom, to: req.cmpTo } } }, generatedAt: new Date().toISOString(), sections: {}, eurPln: 4.25, fx: { daily: true, avgCurrent: 4.26 } };
+    // menu i oddziały (mock)
+    var prods = ['PIZZA MARGHERITA (Duża)', 'PIZZA PEPPERONI (Duża)', 'PIZZA TEKSAS (Duża)', 'Pizza Halloween LTO', 'Coca-Cola 0,85l', 'Frytki', 'Pizza Hawajska (Średnia)', 'Sos czosnkowy', 'Burger Pizza (NEW)', 'Kanapka Zimowa'];
+    var pDays = Math.round((parseIso(req.curTo) - parseIso(req.curFrom)) / 86400000) + 1;
+    var products = [];
+    prods.forEach(function(name, i) {
+      var base = 60000 / (i + 1);
+      if (i !== 8 && i !== 3) products.push({ period: 'comparison', product: name, orders: base / 50, quantity: base / 45, value_pln: base, days_sold: pDays, first_sold: req.cmpFrom, last_sold: req.cmpTo });
+      if (i !== 9) products.push({ period: 'current', product: name, orders: base / 46, quantity: base / 42, value_pln: base * (i === 3 ? .4 : 1.1),
+        days_sold: i === 3 ? Math.round(pDays * .3) : pDays, first_sold: i === 3 ? iso(addDays(parseIso(req.curTo), -Math.round(pDays * .3))) : req.curFrom, last_sold: req.curTo });
+    });
+    sections.menu = { products: products };
+    var cities = [['Warszawa', 'WAW'], ['Kraków', 'KRA'], ['Wrocław', 'WRO'], ['Poznań', 'POZ'], ['Katowice', 'KTW'], ['Lublin', 'QLU'], ['Opole', 'OPL'], ['Zamość', 'ZAM']];
+    var branches = { errors: {}, current: [], comparison: [] };
+    ['current', 'comparison'].forEach(function(p) {
+      cities.forEach(function(c, ci) {
+        for (var b = 0; b < 3 - (ci > 4 ? 2 : 0); b++) {
+          var o = (4000 / (ci + 1)) * (p === 'current' ? 1.1 + rnd(ci * 3 + b) * .3 - .15 : 1);
+          branches[p].push({ address_id: String(100000 + ci * 10 + b), city: c[0], city_code: c[1], orders: o, gmv_pln: o * 74, basket_pln: o * 81, nc_store: o * .2,
+            promo_orders: o * .4, non_promo_orders: o * .6, discounts_pln: o * 3, discounts_partner_pln: o * 2.8,
+            all_orders: o * 1.03, delivered_orders: o, cancelled_by_partner: o * .006, wmi_orders: o * .02, cdt_sum: o * (30 + ci), cdt_n: o, prep_sum: o * 18, prep_n: o });
+        }
+      });
+    });
+    out.branches = branches;
     Object.keys(sections).forEach(function(k) {
       var av = {};
       ['current', 'comparison'].forEach(function(p) {
@@ -1014,8 +1383,8 @@ var MOCK = (function() {
     getAppInit: function() {
       var s = {};
       Object.keys(srcs).forEach(function(k) { s[k] = { label: k, table: k, reliableFrom: srcs[k], defaultReliableFrom: srcs[k] }; });
-      s.orders.label = 'Orders & customers'; s.promo.label = 'Promotions (Promos OKR tracker)'; s.ads.label = 'Ads (campaign performance)'; s.funnel.label = 'Funnel (Perseus)'; s.ops.label = 'Operations (Northstar)';
-      return { partners: [{ name: 'Pizza Hut', segmentation: 'Key Account', orders90d: 41000, addresses: 120 }, { name: 'KFC', segmentation: 'Key Account', orders90d: 150000, addresses: 300 }], sources: s, eurPln: 4.25, isAdmin: true, tiers: tiers };
+      s.orders.label = 'Orders & customers'; s.promo.label = 'Promotions (Promos OKR tracker)'; s.ads.label = 'Ads (campaign performance)'; s.funnel.label = 'Funnel (Perseus)'; s.ops.label = 'Operations (Northstar)'; s.menu.label = 'Menu (bought products)';
+      return { partners: [{ name: 'Pizza Hut', segmentation: 'Key Account', orders90d: 41000, addresses: 120 }, { name: 'KFC', segmentation: 'Key Account', orders90d: 150000, addresses: 300 }], sources: s, eurPln: 4.25, isAdmin: true, tiers: tiers, tierCities: { WARSAW: ['WAW'], LARGE: ['GDN', 'KRA', 'LOD', 'WRO', 'POZ', 'TUN'], MEDIUM: ['KTW', 'QLU', 'OPL'] }, metricReliableFrom: { fImpr: '2026-03-01', fCtr: '2026-03-01' } };
     },
     getDeepDive: build,
     getDataHealth: health,

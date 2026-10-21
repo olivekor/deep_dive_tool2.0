@@ -225,6 +225,91 @@ function opsQuery_() {
 }
 
 /**
+ * Oddziały (store_address_id) per okres: zamówienia, GMV effective, nowi klienci.
+ * Z tego UI liczy też tabelę per miasto.
+ */
+function branchOrdersQuery_() {
+  return "WITH " + periodsCte_() + ",\n" +
+    "fol AS (\n" +
+    "  SELECT order_id_str, customer_id, p_order_activated_local_at_date, first_order_in_store_name_date\n" +
+    "  FROM `" + DD_DATASET + ".first_order_levels__first_order_levels`\n" +
+    "  WHERE " + dateFilter_('p_order_activated_local_at_date') + "\n" +
+    ")\n" +
+    "SELECT p.period, CAST(o.store_address_id AS STRING) AS address_id,\n" +
+    "  ANY_VALUE(o.order_city_name) AS city, ANY_VALUE(o.order_city_code) AS city_code,\n" +
+    "  COUNTIF(o.order_final_status = 'DeliveredStatus') AS orders,\n" +
+    "  SUM(IF(o.order_final_status = 'DeliveredStatus', o." + DD_GMV_COLUMN + ", 0)) AS gmv_pln,\n" +
+    "  SUM(IF(o.order_final_status = 'DeliveredStatus', o.order_total_purchase_local, 0)) AS basket_pln,\n" +
+    "  COUNT(DISTINCT IF(o.order_final_status = 'DeliveredStatus'\n" +
+    "    AND SAFE_CAST(fol.first_order_in_store_name_date AS DATE) = fol.p_order_activated_local_at_date, fol.customer_id, NULL)) AS nc_store\n" +
+    "FROM " + tbl_('orders') + " o\n" +
+    "JOIN periods p ON DATE(o.order_activated_local_at) BETWEEN p.date_from AND p.date_to\n" +
+    "LEFT JOIN fol ON o.order_id = fol.order_id_str\n" +
+    "WHERE o.order_country_code = @country\n" +
+    "  AND o.order_vertical = 'Food'\n" +
+    "  AND " + ordersPartitionFilter_('o') + "\n" +
+    "  AND " + storeFilter_('o.store_name', 'o.store_id', 'o.store_address_id') + "\n" +
+    "GROUP BY 1, 2";
+}
+
+function branchPromoQuery_() {
+  return "WITH " + periodsCte_() + "\n" +
+    "SELECT p.period, CAST(t.store_address_id AS STRING) AS address_id,\n" +
+    "  SUM(t.promo_orders) AS promo_orders, SUM(t.non_promoted_orders) AS non_promo_orders,\n" +
+    "  SUM(t.total_promotool_discounts) AS discounts_eur,\n" +
+    "  SUM(t.total_promotool_discounts_partner_funded) AS discounts_partner_eur\n" +
+    "FROM " + tbl_('promo') + " t\n" +
+    "JOIN periods p ON t.p_creation_date BETWEEN p.date_from AND p.date_to\n" +
+    "WHERE t.country_code = @country\n" +
+    "  AND " + dateFilter_('t.p_creation_date') + "\n" +
+    "  AND " + storeFilter_('t.store_name', 't.store_id', 't.store_address_id') + "\n" +
+    "GROUP BY 1, 2";
+}
+
+function branchOpsQuery_() {
+  return "WITH " + periodsCte_() + "\n" +
+    "SELECT p.period, CAST(o.store_address_id AS STRING) AS address_id,\n" +
+    "  COUNT(DISTINCT o.order_id) AS all_orders, COUNTIF(o.is_delivered) AS delivered_orders,\n" +
+    "  COUNTIF(o.is_cancelled_due_to_partner) AS cancelled_by_partner,\n" +
+    "  COUNTIF(o.is_wrong_missing_items_aggregated_clean) AS wmi_orders,\n" +
+    "  SUM(o.customer_delivery_time_minutes) AS cdt_sum, COUNT(o.customer_delivery_time_minutes) AS cdt_n,\n" +
+    "  SUM(o.prep_time_minutes) AS prep_sum, COUNT(o.prep_time_minutes) AS prep_n\n" +
+    "FROM " + tbl_('ops') + " o\n" +
+    "JOIN periods p ON DATE(o.p_created_date) BETWEEN p.date_from AND p.date_to\n" +
+    "WHERE o.country_code = @country\n" +
+    "  AND " + dateFilter_('DATE(o.p_created_date)') + "\n" +
+    "  AND " + storeFilter_('o.store_name', 'o.store_id', 'o.store_address_id') + "\n" +
+    "GROUP BY 1, 2";
+}
+
+/**
+ * Menu: sprzedaż produktów per okres (bought_products_looker, kwoty w PLN).
+ * days_sold / first_sold / last_sold pozwalają w UI rozpoznać LTO i nowości.
+ */
+function menuQuery_() {
+  return "WITH " + periodsCte_() + ",\n" +
+    "bp AS (\n" +
+    "  SELECT DATE(CAST(b.p_creation_date AS TIMESTAMP)) AS d, b.product_name, b.delivered_order_id,\n" +
+    "    b.quantity_delivered_decimal AS qty, b.products_value_delivered AS value\n" +
+    "  FROM " + tbl_('menu') + " b\n" +
+    "  WHERE " + dateFilter_('DATE(CAST(b.p_creation_date AS TIMESTAMP))') + "\n" +
+    "    AND b.order_city_code IN (SELECT city_code FROM `" + DD_DATASET + ".geography__cities_v2` WHERE country_code = @country)\n" +
+    "    AND " + storeFilter_('b.store_name', 'b.store_id', 'b.store_address_id') + "\n" +
+    ")\n" +
+    "SELECT p.period, bp.product_name AS product,\n" +
+    "  COUNT(DISTINCT bp.delivered_order_id) AS orders,\n" +
+    "  COALESCE(SUM(bp.qty), 0) AS quantity,\n" +
+    "  COALESCE(SUM(bp.value), 0) AS value_pln,\n" +
+    "  COUNT(DISTINCT bp.d) AS days_sold,\n" +
+    "  CAST(MIN(bp.d) AS STRING) AS first_sold,\n" +
+    "  CAST(MAX(bp.d) AS STRING) AS last_sold\n" +
+    "FROM bp JOIN periods p ON bp.d BETWEEN p.date_from AND p.date_to\n" +
+    "WHERE bp.product_name IS NOT NULL\n" +
+    "GROUP BY 1, 2\n" +
+    "HAVING orders > 0";
+}
+
+/**
  * Dzienny kurs EUR -> PLN z zamówień w kraju (suma PLN / suma EUR). Tabele Ads i Promos OKR
  * trzymają kwoty w EUR; przeliczamy je kursem z tego samego dnia zamiast jednym stałym kursem.
  */
