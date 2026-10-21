@@ -558,7 +558,7 @@ function totalsFor(period, tier) {
 }
 
 function metricStatus(key, period) {
-  var order = { ok: 0, partial: 1, unavailable: 2, error: 3 };
+  var order = { ok: 0, partial: 1, nodata: 2, unavailable: 3, error: 4 };
   var worst = 'ok', from = null;
   M[key].src.forEach(function(src) {
     var s = APP.data.sections[src];
@@ -570,7 +570,7 @@ function metricStatus(key, period) {
 
 function metricValue(key, period, tier) {
   var st = metricStatus(key, period);
-  if (st.status === 'unavailable' || st.status === 'error') return { v: null, st: st };
+  if (isOff(st)) return { v: null, st: st };
   var t = totalsFor(period, tier);
   var v = null;
   try { v = M[key].f(t); } catch (e) { v = null; }
@@ -596,11 +596,11 @@ function kpiCard(key, hero) {
   var m = M[key];
   var cur = metricValue(key, 'current'), cmp = metricValue(key, 'comparison');
   var isRatio = m.fmt === 'pct';
-  if (cur.st.status === 'unavailable' || cur.st.status === 'error') {
+  if (isOff(cur.st)) {
     return '<div class="kpi unavailable"><div class="label">' + m.label + '</div>' +
       '<div class="value text-[color:var(--cmp)]">n/a</div><div class="cmp">' + statusChip(cur.st) + '</div></div>';
   }
-  var cmpOk = !(cmp.st.status === 'unavailable' || cmp.st.status === 'error');
+  var cmpOk = !isOff(cmp.st);
   var cmpTxt = cmpOk
     ? deltaHtml(cur.v, cmp.v, m.better, isRatio, true) + '<span>vs ' + fmt(cmp.v, m.fmt) + '</span>' + (cmp.st.status === 'partial' ? statusChip(cmp.st) : '')
     : statusChip(cmp.st);
@@ -610,8 +610,11 @@ function kpiCard(key, hero) {
     '<div class="spark"><canvas id="spark-' + key + '" data-hero="' + (hero ? 1 : 0) + '"></canvas></div></div>';
 }
 
+function isOff(st) { return st.status === 'unavailable' || st.status === 'error' || st.status === 'nodata'; }
+
 function statusChip(st) {
   if (st.status === 'error') return '<span class="chip chip-err">query failed</span>';
+  if (st.status === 'nodata') return '<span class="chip chip-off" title="The source table returned no rows for this period">no data in source</span>';
   if (st.status === 'unavailable') return '<span class="chip chip-off">no reliable data before ' + esc(st.from) + '</span>';
   if (st.status === 'partial') return '<span class="chip chip-warn" title="Days before ' + esc(st.from) + ' are unreliable">partial</span>';
   return '';
@@ -625,6 +628,9 @@ function sourceBanner(keys) {
     if (sec.error) return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: query failed: ' + esc(sec.error) + '</li>';
     var a = sec.availability, bad = ['current', 'comparison'].filter(function(p) { return a[p].status !== 'ok'; });
     if (!bad.length) return '';
+    var nodata = bad.filter(function(p) { return a[p].status === 'nodata'; });
+    if (nodata.length) return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: the source table has no rows for the ' +
+      nodata.join(' & ') + ' period (table may have stopped updating; see Data Health).</li>';
     return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: data before ' + esc(a[bad[0]].reliableFrom) +
       ' is not reliable (' + bad.join(' & ') + ' period affected).</li>';
   }).join('');
@@ -690,7 +696,7 @@ function drawDailyChart(canvasId, spec) {
   var sec = APP.data.sections[spec.s.src];
   if (!sec.data) return;
   var series = function(p) {
-    if (sec.availability[p].status === 'unavailable') return [];
+    if (isOff(sec.availability[p])) return [];
     var from = sec.availability[p].reliableFrom;
     return (sec.data.daily[p] || []).map(function(r) { return { d: r.d, v: (from && r.d < from) ? null : spec.s.f(r) }; });
   };
@@ -747,7 +753,7 @@ function renderHealth(body) {
     '<button type="button" onclick="runHealth(true)" class="btn-ghost">Refresh</button></div>';
   if (!h) { body.innerHTML = top + '<div class="glovo-card p-10 text-center text-sm text-[color:var(--muted)]">Run the audit (scans whole-country data; may take a minute).</div>'; return; }
 
-  var html = top + reconChartBox() + Object.keys(HEALTH_LABELS).map(function(k) { return healthTable(k); }).join('') + columnsBox();
+  var html = top + reconChartBox() + Object.keys(HEALTH_LABELS).map(function(k) { return healthTable(k); }).join('') + tablesBox() + columnsBox();
   body.innerHTML = html;
   drawReconChart();
 }
@@ -801,10 +807,11 @@ function drawReconChart() {
   var r = APP.health.results;
   var months = {};
   var put = function(src, field) { (r[src] || []).forEach(function(x) { months[x.month] = months[x.month] || {}; months[x.month][src] = x[field]; }); };
+  // order_descriptors: wszystkie wertykale, żeby porównywać 1:1 z Promos OKR
   put('orders', 'delivered_orders'); put('promo', 'total_orders'); put('funnel', 'orders_created'); put('ops', 'delivered_orders'); put('ads', 'ad_orders');
   var labels = Object.keys(months).sort();
   var ds = [
-    ['orders', 'order_descriptors (delivered)', '#1D1D1B'], ['promo', 'Promos OKR (total_orders)', '#00A082'],
+    ['orders', 'order_descriptors (delivered, all verticals)', '#1D1D1B'], ['promo', 'Promos OKR (total_orders)', '#00A082'],
     ['ops', 'Northstar (delivered)', '#3B82F6'], ['funnel', 'Perseus (orders created)', '#FFC244'], ['ads', 'Ads (attributed orders)', '#B8B4AA']
   ].map(function(d) {
     return { label: d[1], data: labels.map(function(m) { return months[m][d[0]] === undefined ? null : months[m][d[0]]; }), borderColor: d[2], backgroundColor: d[2], tension: .2, pointRadius: 2, borderWidth: 2 };
@@ -815,6 +822,23 @@ function drawReconChart() {
       plugins: { legend: { labels: { boxWidth: 10, font: { size: 10 } } }, tooltip: { callbacks: { label: function(c) { return c.dataset.label + ': ' + fmt(c.parsed.y, 'n'); } } } },
       scales: { x: { ticks: { font: { size: 10 } }, grid: { display: false } }, y: { ticks: { font: { size: 10 }, callback: function(v) { return fmt(v, 'n'); } }, grid: { color: '#f3f4f6' } } } }
   }));
+}
+
+function tablesBox() {
+  var h = APP.health;
+  if (h.errors.tables) return '<div class="glovo-card p-5 mb-3"><div class="section-title mb-1">Tables in dataset</div><span class="chip chip-err">failed</span> <span class="text-xs">' + esc(h.errors.tables) + '</span></div>';
+  var rows = h.results.tables || [];
+  if (!rows.length) return '';
+  var stale = new Date(); stale.setDate(stale.getDate() - 7);
+  var staleIso = iso(stale);
+  return '<div class="glovo-card p-5 mb-3"><div class="section-title mb-1">Tables in dataset</div>' +
+    '<div class="text-[11px] text-[color:var(--muted)] mb-2">Related tables and when they were last updated. Not updated in 7+ days = probably deprecated; look for its successor here.</div>' +
+    '<div class="overflow-x-auto max-h-[360px]"><table class="dd"><tr><th>Table</th><th>Rows</th><th>Size GB</th><th>Last modified</th></tr>' +
+    rows.map(function(r) {
+      var old = r.last_modified < staleIso;
+      return '<tr' + (old ? ' class="unreliable"' : '') + '><td>' + esc(r.table_id) + '</td><td>' + NF0.format(r.row_count) + '</td><td>' + NF2.format(r.size_gb) +
+        '</td><td>' + esc(r.last_modified) + (old ? ' <span class="chip chip-warn">stale</span>' : '') + '</td></tr>';
+    }).join('') + '</table></div></div>';
 }
 
 function columnsBox() {

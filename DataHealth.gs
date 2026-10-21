@@ -14,11 +14,12 @@ function healthQueries_() {
       "  CAST(MIN(DATE(o.order_activated_at)) AS STRING) AS first_day,\n" +
       "  COUNT(*) AS row_count,\n" +
       "  COUNTIF(o.order_final_status = 'DeliveredStatus') AS delivered_orders,\n" +
-      "  SUM(IF(o.order_final_status = 'DeliveredStatus', o.order_total_purchase_local, 0)) AS gmv_pln,\n" +
+      "  COUNTIF(o.order_final_status = 'DeliveredStatus' AND o.order_vertical = 'Food') AS delivered_food,\n" +
+      "  SUM(IF(o.order_final_status = 'DeliveredStatus' AND o.order_vertical = 'Food', o.order_total_purchase_local, 0)) AS gmv_food_pln,\n" +
       "  COUNTIF(o.store_name IS NULL) AS null_store_name,\n" +
       "  COUNTIF(o.order_city_code IS NULL) AS null_city\n" +
       "FROM " + tbl_('orders') + " o\n" +
-      "WHERE o.order_country_code = @country AND o.order_vertical = 'Food'\n" +
+      "WHERE o.order_country_code = @country\n" +
       "  AND DATE(o.order_activated_at) >= @since\n" +
       "GROUP BY 1 ORDER BY 1",
     first_orders:
@@ -86,6 +87,14 @@ function healthQueries_() {
       "FROM " + tbl_('ops') + " o\n" +
       "WHERE o.country_code = @country AND DATE(o.p_created_date) >= @since\n" +
       "GROUP BY 1 ORDER BY 1",
+    // Wszystkie tabele w datasecie z datą ostatniej modyfikacji: szukamy następców
+    // tabel, które przestały się odświeżać (np. Northstar).
+    tables:
+      "SELECT table_id, row_count, ROUND(size_bytes / POW(1024, 3), 1) AS size_gb,\n" +
+      "  FORMAT_TIMESTAMP('%Y-%m-%d', TIMESTAMP_MILLIS(last_modified_time)) AS last_modified\n" +
+      "FROM `" + DD_DATASET + ".__TABLES__`\n" +
+      "WHERE REGEXP_CONTAINS(LOWER(table_id), r'northstar|perseus|ads_|order_desc|first_order|promos_okr|vendor_|operations|ops_')\n" +
+      "ORDER BY table_id",
     columns:
       "SELECT table_name, column_name, data_type\n" +
       "FROM `" + DD_DATASET + ".INFORMATION_SCHEMA.COLUMNS`\n" +
@@ -114,7 +123,7 @@ function getDataHealth(since, forceRefresh) {
   Object.keys(sqls).forEach(function(name) {
     queries[name] = {
       sql: sqls[name],
-      params: name === 'columns' ? [bqParam_('tables', 'STRING', tables, true)] : base
+      params: name === 'columns' ? [bqParam_('tables', 'STRING', tables, true)] : (name === 'tables' ? [] : base)
     };
   });
 

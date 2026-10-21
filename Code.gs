@@ -102,11 +102,15 @@ function getDeepDive(req) {
 
   var sections = {};
   Object.keys(DD_SOURCES).forEach(function(key) {
-    sections[key] = {
-      availability: availability_(key, periods),
-      error: run.errors[key] || null,
-      data: run.results[key] ? aggregate_(run.results[key]) : null
-    };
+    var data = run.results[key] ? aggregate_(run.results[key]) : null;
+    var avail = availability_(key, periods);
+    // Brak jakichkolwiek wierszy w okresie = "no data", a nie 0 (np. tabela przestała się odświeżać)
+    if (data) {
+      Object.keys(avail).forEach(function(p) {
+        if (avail[p].status !== 'unavailable' && !data.totals[p]) avail[p].status = 'nodata';
+      });
+    }
+    sections[key] = { availability: avail, error: run.errors[key] || null, data: data };
   });
 
   var out = {
@@ -131,6 +135,7 @@ function validateRequest_(req) {
 /**
  * Czy dane źródła są wiarygodne w danym okresie:
  * 'ok' | 'partial' (okres zaczyna się przed reliableFrom) | 'unavailable' (cały okres przed).
+ * getDeepDive dodatkowo ustawia 'nodata', gdy źródło nie zwróciło żadnego wiersza w okresie.
  */
 function availability_(key, periods) {
   var from = getReliableFrom_(key);
