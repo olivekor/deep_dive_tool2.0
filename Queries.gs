@@ -327,6 +327,27 @@ function menuQuery_() {
 }
 
 /**
+ * Unikalni klienci i zamówienia per okres (cały okres naraz, bo unikalnych klientów
+ * nie da się zsumować z dni). tier = NULL to wiersz łączny. Frequency = orders / customers.
+ */
+function customersQuery_() {
+  return "WITH " + periodsCte_() + ",\n" +
+    "cust AS (\n" +
+    "  SELECT p.period, " + tierCase_('o.order_city_code') + " AS tier, o.customer_id\n" +
+    "  FROM " + tbl_('orders') + " o\n" +
+    "JOIN periods p ON DATE(o.order_activated_local_at) BETWEEN p.date_from AND p.date_to\n" +
+    "WHERE o.order_country_code = @country\n" +
+    "  AND o.order_vertical = 'Food'\n" +
+    "  AND o.order_final_status = 'DeliveredStatus'\n" +
+    "  AND " + ordersPartitionFilter_('o') + "\n" +
+    "  AND " + storeFilter_('o.store_name', 'o.store_id', 'o.store_address_id') + "\n" +
+    ")\n" +
+    "SELECT period, tier, COUNT(DISTINCT customer_id) AS customers, COUNT(*) AS orders\n" +
+    "FROM cust\n" +
+    "GROUP BY GROUPING SETS ((period, tier), (period))";
+}
+
+/**
  * Dzienny kurs EUR -> PLN z zamówień w kraju (suma PLN / suma EUR). Tabele Ads i Promos OKR
  * trzymają kwoty w EUR; przeliczamy je kursem z tego samego dnia zamiast jednym stałym kursem.
  */

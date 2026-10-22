@@ -73,7 +73,7 @@ function getDeepDive(req) {
   var values = req.values.map(function(v) { return String(v).trim(); }).filter(String);
 
   var cache = CacheService.getScriptCache();
-  var cacheKey = 'dd4_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(
+  var cacheKey = 'dd5_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(
     Utilities.DigestAlgorithm.MD5,
     JSON.stringify([req.filterMode, values, req.curFrom, req.curTo, req.cmpFrom, req.cmpTo])));
   if (!req.forceRefresh) {
@@ -101,7 +101,8 @@ function getDeepDive(req) {
     menu: { sql: menuQuery_(), params: params },
     branch_orders: { sql: branchOrdersQuery_(), params: params },
     branch_promo: { sql: branchPromoQuery_(), params: params },
-    branch_ops: { sql: branchOpsQuery_(), params: params }
+    branch_ops: { sql: branchOpsQuery_(), params: params },
+    customers: { sql: customersQuery_(), params: params }
   });
 
   var periods = {
@@ -130,12 +131,25 @@ function getDeepDive(req) {
     sections[key] = { availability: avail, error: run.errors[key] || null, data: data };
   });
 
+  var branches = mergeBranches_(run, periods, fxByDay);
+  // Sekcje pochodne (bez danych dziennych): unikalni klienci i aktywne sklepy
+  sections.customers = {
+    availability: JSON.parse(JSON.stringify(sections.orders.availability)),
+    error: run.errors.customers || null,
+    data: run.results.customers ? periodTotals_(run.results.customers) : null
+  };
+  sections.stores = {
+    availability: JSON.parse(JSON.stringify(sections.orders.availability)),
+    error: run.errors.branch_orders || null,
+    data: run.results.branch_orders ? storeCounts_(branches) : null
+  };
+
   var fxDays = Object.keys(fxByDay).filter(function(d) { return d >= req.curFrom && d <= req.curTo; });
   var out = {
     request: { filterMode: req.filterMode, values: values, periods: periods },
     generatedAt: new Date().toISOString(),
     sections: sections,
-    branches: mergeBranches_(run, periods, fxByDay),
+    branches: branches,
     fx: {
       daily: !run.errors.fx && fxDays.length > 0,
       avgCurrent: fxDays.length ? fxDays.reduce(function(a, d) { return a + fxByDay[d]; }, 0) / fxDays.length : null,
@@ -144,6 +158,56 @@ function getDeepDive(req) {
   };
   cachePutLarge_(cache, cacheKey, out, 3600);
   return withCurrency_(out);
+}
+
+/**
+ * Wiersze per okres (tier = null -> suma) -> kształt jak aggregate_ (totals, tiers), bez dziennych.
+ */
+function periodTotals_(rows) {
+  var totals = {}, tiers = {};
+  rows.forEach(function(r) {
+    var vals = {};
+    Object.keys(r).forEach(function(k) { if (typeof r[k] === 'number') vals[k] = r[k]; });
+    if (r.tier === null || r.tier === undefined) totals[r.period] = vals;
+    else { tiers[r.period] = tiers[r.period] || {}; tiers[r.period][r.tier] = vals; }
+  });
+  return { totals: totals, tiers: tiers, daily: {} };
+}
+
+function tierOfCity_(code) {
+  for (var t in DD_TIERS) if (DD_TIERS[t].indexOf(code) !== -1) return t;
+  return 'SMALL';
+}
+
+/**
+ * Aktywne sklepy = adresy z >= 1 dostarczonym zamówieniem w okresie.
+ * New = aktywne teraz, nieaktywne w porównaniu; churned = odwrotnie (tylko dla okresu bieżącego).
+ */
+function storeCounts_(branches) {
+  var active = {};
+  ['current', 'comparison'].forEach(function(p) {
+    active[p] = {};
+    (branches[p] || []).forEach(function(b) { if (b.orders > 0) active[p][b.address_id] = tierOfCity_(b.city_code); });
+  });
+  var totals = {}, tiers = {};
+  var bump = function(p, tier, k) {
+    totals[p] = totals[p] || {}; tiers[p] = tiers[p] || {}; tiers[p][tier] = tiers[p][tier] || {};
+    totals[p][k] = (totals[p][k] || 0) + 1;
+    tiers[p][tier][k] = (tiers[p][tier][k] || 0) + 1;
+  };
+  Object.keys(active.current).forEach(function(a) {
+    bump('current', active.current[a], 'active_stores');
+    if (!active.comparison[a]) bump('current', active.current[a], 'new_stores');
+  });
+  Object.keys(active.comparison).forEach(function(a) {
+    bump('comparison', active.comparison[a], 'active_stores');
+    if (!active.current[a]) bump('current', active.comparison[a], 'churned_stores');
+  });
+  ['current', 'comparison'].forEach(function(p) {
+    totals[p] = totals[p] || {};
+    ['active_stores', 'new_stores', 'churned_stores'].forEach(function(k) { if (p === 'current' && !totals[p][k]) totals[p][k] = 0; });
+  });
+  return { totals: totals, tiers: tiers, daily: {} };
 }
 
 /**

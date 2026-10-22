@@ -10,13 +10,13 @@ Pick a partner (name, Store ID or Store Address ID), a current period and a comp
 
 | Tab | Source table | Metrics |
 |---|---|---|
-| Overview | all | orders, GMV (= Manager Portal), AOV, paid by customers, basket value, new customers, % promo, % Prime, partner ad investment, ROAS, CVR, delivery time |
+| Overview | all | orders, GMV (= Manager Portal), AOV, paid by customers, basket value, customers, order frequency, active stores, new customers, % promo, % Prime, partner ad investment, ROAS, CVR, delivery time |
 | Promo & Prime | `promos_okr__promos_okr_tracker_v2`, `order_descriptors_v3` | promo / non-promo orders and GMV, discounts (partner / Glovo), cost per promo order, Prime |
 | Ads | `ads_campaign_performance__partner_daily_metrics` | impressions, clicks, CTR, ad orders, CVR, ad GMV, spend, credits, partner investment, ROAS, new / reactivated customers |
 | Funnel | `perseus_store_metrics__store_address_metrics` | impressions → visits → cart → checkout → order |
 | Operations | `vendor_northstar_metrics_order_level_join` | delivery time, prep time, AWTP, % cancelled by partner, % WMI |
 | By City Tier | all | the same metrics split into WARSAW / LARGE / MEDIUM / SMALL |
-| Cities & Branches | `order_descriptors_v3`, Promos OKR, Northstar | every city and every store address: orders, GMV, AOV, new customers, % promo, partner discounts, delivery time, % cancelled by partner |
+| Cities & Branches | `order_descriptors_v3`, Promos OKR, Northstar | active / new / churned stores; every city and every store address (with status): orders, GMV, AOV, new customers, % promo, partner discounts, delivery time, % cancelled by partner |
 | Menu | `bought_products_looker__bought_products` | every product: sales value, share, orders, quantity, avg price, days on sale, sales per day on sale; type Core / LTO / New / Not sold now |
 | Data Health | all | monthly audit of every source table (see below) |
 
@@ -26,6 +26,10 @@ KPI card is the daily trend in the current period.
 All tables sort by clicking a column and show the change in value (Δ) and in % (Δ %); "new" means the
 comparison period was 0. **Export to Excel** (button next to the period chips) downloads one file with
 sheets Summary, By tier, Cities, Branches, Menu and Daily (full tables, no row limit).
+
+**Customers** = unique customers with a delivered order in the period. **Order frequency** = delivered
+orders / customers in the period (compare periods of the same length). **Active stores** = store addresses
+with at least one delivered order; **new** = active now but not in the comparison period, **churned** = the reverse.
 
 Menu product types: **LTO / limited** = on sale for less than 60% of the current period's days;
 **New** = not sold in the comparison period; **Core** = everything else sold now; **Not sold now** = only in

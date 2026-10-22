@@ -265,6 +265,7 @@ function fmt(v, type) {
   if (type === 'pct') return NF2.format(v * 100) + '%';
   if (type === 'x') return NF2.format(v) + '×';
   if (type === 'min') return NF2.format(v) + ' min';
+  if (type === 'dec') return NF2.format(v);
   return NF0.format(v);
 }
 function div(a, b) { return (b && isFinite(a) && isFinite(b)) ? a / b : null; }
@@ -280,6 +281,11 @@ var M = {
   paid:          { label: 'Paid by customers', src: ['orders'], fmt: 'pln', hint: 'After all discounts (order_total_effective_purchase_local)', f: function(t) { return t.orders.paid_pln; } },
   aov:           { label: 'AOV', src: ['orders'], fmt: 'pln2', f: function(t) { return div(t.orders.gmv_pln, t.orders.orders); } },
   basket:        { label: 'Basket value (before discounts)', src: ['orders'], fmt: 'pln', hint: 'order_total_purchase_local', f: function(t) { return t.orders.basket_pln; } },
+  customers:     { label: 'Customers', src: ['customers'], fmt: 'n', hint: 'Unique customers with at least one delivered order in the period', f: function(t) { return t.customers.customers; } },
+  frequency:     { label: 'Order frequency', src: ['customers'], fmt: 'dec', hint: 'Average delivered orders per customer in the period (orders / unique customers). Compare periods of the same length.', f: function(t) { return div(t.customers.orders, t.customers.customers); } },
+  activeStores:  { label: 'Active stores', src: ['stores'], fmt: 'n', hint: 'Store addresses with at least one delivered order in the period', f: function(t) { return t.stores.active_stores; } },
+  newStores:     { label: 'New stores', src: ['stores'], fmt: 'n', noCompare: 'opened vs comparison period', hint: 'Active now, no delivered orders in the comparison period', f: function(t) { return t.stores.new_stores; } },
+  churnedStores: { label: 'Churned stores', src: ['stores'], fmt: 'n', better: 'down', noCompare: 'lost vs comparison period', hint: 'Active in the comparison period, no delivered orders now', f: function(t) { return t.stores.churned_stores; } },
   ncStore:       { label: 'New customers (brand)', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_store; } },
   ncGlovo:       { label: 'New to Glovo', src: ['orders'], fmt: 'n', f: function(t) { return t.orders.nc_glovo; } },
   notDelivered:  { label: 'Not delivered orders', src: ['orders'], fmt: 'n', better: 'down', f: function(t) { return t.orders.not_delivered_orders; } },
@@ -331,7 +337,7 @@ var M = {
 };
 
 var TAB_METRICS = {
-  overview: ['orders', 'gmv', 'aov', 'paid', 'basket', 'ncStore', 'ncGlovo', 'promoShare', 'primeShare', 'adPartner', 'roas', 'fCvr', 'cdt'],
+  overview: ['orders', 'gmv', 'aov', 'paid', 'basket', 'customers', 'frequency', 'activeStores', 'ncStore', 'ncGlovo', 'promoShare', 'primeShare', 'adPartner', 'roas', 'fCvr', 'cdt'],
   promo:    ['promoOrders', 'nonPromoOrders', 'promoShare', 'promoGmv', 'nonPromoGmv', 'promoGmvShare', 'aovPromo', 'aovNonPromo',
              'discounts', 'discPartner', 'discGlovo', 'partnerShare', 'costPerPromo', 'primeOrders', 'primeShare'],
   ads:      ['adImpr', 'adClicks', 'adCtr', 'adOrders', 'adCvr', 'adGmv', 'adSpend', 'adPartner', 'adCredits', 'adCofin', 'roas', 'adNc', 'adReact'],
@@ -340,7 +346,7 @@ var TAB_METRICS = {
 };
 
 var TIER_METRICS = {
-  overview: ['orders', 'gmv', 'aov', 'ncStore'],
+  overview: ['orders', 'gmv', 'aov', 'customers', 'frequency', 'ncStore', 'activeStores'],
   promo: ['promoOrders', 'promoShare', 'promoGmv', 'discPartner', 'primeOrders', 'primeShare'],
   ads: ['adImpr', 'adClicks', 'adOrders', 'adPartner', 'roas'],
   funnel: ['fImpr', 'fVisits', 'fOrders', 'fCvr'],
@@ -668,13 +674,18 @@ function kpiCard(key, hero) {
       '<div class="value text-[color:var(--cmp)]">n/a</div><div class="cmp">' + statusChip(cur.st) + '</div></div>';
   }
   var cmpOk = !isOff(cmp.st);
-  var cmpTxt = cmpOk
+  var cmpTxt = m.noCompare ? '<span>' + m.noCompare + '</span>' : cmpOk
     ? deltaHtml(cur.v, cmp.v, m.better, isRatio, true) + '<span>vs ' + fmt(cmp.v, m.fmt) + '</span>' + (cmp.st.status === 'partial' ? statusChip(cmp.st) : '')
     : statusChip(cmp.st);
   return '<div class="kpi' + (hero ? ' hero' : '') + '"' + (m.hint ? ' title="' + esc(m.hint) + '"' : '') + '>' +
     '<div class="label flex justify-between gap-2"><span>' + m.label + '</span>' + (cur.st.status === 'partial' ? statusChip(cur.st) : '') + '</div>' +
     '<div class="value">' + fmt(cur.v, m.fmt) + '</div><div class="cmp">' + cmpTxt + '</div>' +
     '<div class="spark" title="Daily trend in the current period"><canvas id="spark-' + key + '" data-hero="' + (hero ? 1 : 0) + '"></canvas></div></div>';
+}
+
+var EXTRA_SOURCE_LABELS = { customers: 'Customers (order_descriptors)', stores: 'Active stores (order_descriptors)' };
+function srcLabel(s) {
+  return (APP.init && APP.init.sources[s] && APP.init.sources[s].label) || EXTRA_SOURCE_LABELS[s] || s;
 }
 
 function isOff(st) { return st.status === 'unavailable' || st.status === 'error' || st.status === 'nodata'; }
@@ -692,15 +703,15 @@ function sourceBanner(keys) {
   keys.forEach(function(k) { M[k].src.forEach(function(s) { srcs[s] = true; }); });
   var notes = Object.keys(srcs).map(function(s) {
     var sec = APP.data.sections[s];
-    if (sec.error && /permission to call bigquery/i.test(sec.error)) return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) +
+    if (sec.error && /permission to call bigquery/i.test(sec.error)) return '<li><b>' + escsrcLabel(s) +
       '</b>: no permission to BigQuery for your account. Ask Oliwia to deploy the app as "Execute as: Me", or open the app again and tick BigQuery on the consent screen.</li>';
-    if (sec.error) return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: query failed: ' + esc(sec.error) + '</li>';
+    if (sec.error) return '<li><b>' + escsrcLabel(s) + '</b>: query failed: ' + esc(sec.error) + '</li>';
     var a = sec.availability, bad = ['current', 'comparison'].filter(function(p) { return a[p].status !== 'ok'; });
     if (!bad.length) return '';
     var nodata = bad.filter(function(p) { return a[p].status === 'nodata'; });
-    if (nodata.length) return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: the source table has no rows for the ' +
+    if (nodata.length) return '<li><b>' + escsrcLabel(s) + '</b>: the source table has no rows for the ' +
       nodata.join(' & ') + ' period (table may have stopped updating; see Data Health).</li>';
-    return '<li><b>' + esc(APP.init ? APP.init.sources[s].label : s) + '</b>: data before ' + esc(a[bad[0]].reliableFrom) +
+    return '<li><b>' + escsrcLabel(s) + '</b>: data before ' + esc(a[bad[0]].reliableFrom) +
       ' is not reliable (' + bad.join(' & ') + ' period affected).</li>';
   }).join('');
   return notes ? '<div class="mb-4 rounded-2xl text-xs p-4 flex gap-3" style="background:var(--yellow-soft);color:#6B4700">' +
@@ -735,6 +746,7 @@ function fmtDelta(d, key) {
   else if (m.fmt === 'pln' || m.fmt === 'pln2') txt = (m.fmt === 'pln' ? NF0 : NF2).format(d) + ' zł';
   else if (m.fmt === 'min') txt = NF2.format(d) + ' min';
   else if (m.fmt === 'x') txt = NF2.format(d) + '×';
+  else if (m.fmt === 'dec') txt = NF2.format(d);
   else txt = NF0.format(d);
   if (d > 0) txt = '+' + txt;
   return '<span class="' + (flat ? 'text-[color:var(--muted)]' : (good ? 'delta-up' : 'delta-down')) + '">' + txt + '</span>';
@@ -869,7 +881,10 @@ function placeRows(level) {
   return Object.keys(keys).map(function(k) {
     var c = cur[k] ? sumRows(cur[k]) : null, p = cmp[k] ? sumRows(cmp[k]) : null;
     var any = (cur[k] || cmp[k])[0];
-    var r = { key: k, city: any.city || any.city_code || '?', tier: tierOf(any.city_code), branches: (cur[k] || []).length, cur: {}, cmp: {} };
+    var activeNow = c && c.orders > 0, activeBefore = p && p.orders > 0;
+    var r = { key: k, city: any.city || any.city_code || '?', tier: tierOf(any.city_code),
+      branches: (cur[k] || []).filter(function(b) { return b.orders > 0; }).length,
+      status: activeNow && activeBefore ? 'active' : (activeNow ? 'new' : (activeBefore ? 'churned' : 'inactive')), cur: {}, cmp: {} };
     PLACE_METRICS.forEach(function(m) { r.cur[m] = placeValue(m, 'current', c); r.cmp[m] = placeValue(m, 'comparison', p); });
     return r;
   });
@@ -881,6 +896,13 @@ function tierOf(code) {
   return code === 'WAW' ? 'WARSAW' : null;
 }
 
+var STORE_STATUS = {
+  active: { label: 'Active', cls: 'pill-flat', hint: 'Delivered orders in both periods' },
+  'new': { label: 'New', cls: 'pill-up', hint: 'Delivered orders now, none in the comparison period' },
+  churned: { label: 'Churned', cls: 'pill-down', hint: 'Delivered orders in the comparison period, none now' },
+  inactive: { label: 'Inactive', cls: 'pill-flat', hint: 'No delivered orders in either period' }
+};
+
 function renderPlaces(body) {
   var br = APP.data.branches || {};
   var errs = Object.keys(br.errors || {});
@@ -891,11 +913,13 @@ function renderPlaces(body) {
   ].concat(metricColumns(PLACE_METRICS));
   var branchCols = [
     { id: 'key', label: 'Address ID', value: function(r) { return r.key; }, html: function(r) { return esc(r.key); } },
-    { id: 'city', label: 'City', value: function(r) { return r.city; }, html: placeLabel }
+    { id: 'city', label: 'City', value: function(r) { return r.city; }, html: placeLabel },
+    { id: 'status', label: 'Status', value: function(r) { return r.status; }, html: function(r) { var s = STORE_STATUS[r.status]; return '<span class="pill ' + s.cls + '" title="' + esc(s.hint) + '">' + s.label + '</span>'; } }
   ].concat(metricColumns(PLACE_METRICS));
+  var storeCards = '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' + ['activeStores', 'newStores', 'churnedStores'].map(function(k, i) { return kpiCard(k, i === 0); }).join('') + '</div>';
   var search = '<input type="text" placeholder="Filter by city or ID…" class="field text-xs" oninput="APP.placeFilter=this.value.toLowerCase();refreshTable(\'branches\')" value="' + esc(APP.placeFilter || '') + '">';
   var filter = function(r) { var q = APP.placeFilter; return !q || r.city.toLowerCase().indexOf(q) !== -1 || String(r.key).indexOf(q) !== -1; };
-  body.innerHTML = '<div class="fade-in">' + partnerHeader() +
+  body.innerHTML = '<div class="fade-in">' + partnerHeader() + storeCards +
     (errs.length ? '<div class="mb-3 rounded-2xl text-xs p-4" style="background:#FDECEC;color:#B42318">Some branch queries failed: ' + esc(errs.map(function(k) { return k + ': ' + br.errors[k]; }).join(' · ')) + '</div>' : '') +
     dataTable({ id: 'cities', title: 'Cities', subtitle: 'Best and worst performing cities. Click a column to sort; Δ = change vs comparison.',
       cols: cityCols, rows: placeRows('city'), defaultSort: { col: 'gmv', dir: -1 } }) +
@@ -1027,10 +1051,10 @@ function exportExcel() {
 
   // Miasta / oddziały / menu: pełne tabele (bez limitu wierszy)
   var placeAoa = function(level) {
-    var head = [level === 'city' ? 'City' : 'Address ID'].concat(level === 'city' ? [] : ['City']);
+    var head = [level === 'city' ? 'City' : 'Address ID'].concat(level === 'city' ? [] : ['City', 'Status']);
     PLACE_METRICS.forEach(function(k) { head.push(M[k].label, M[k].label + ' (comparison)', M[k].label + ' Δ', M[k].label + ' Δ %'); });
     return [head].concat(placeRows(level).map(function(x) {
-      var row = [x.key].concat(level === 'city' ? [] : [x.city]);
+      var row = [x.key].concat(level === 'city' ? [] : [x.city, STORE_STATUS[x.status].label]);
       PLACE_METRICS.forEach(function(k) { row.push(num(x.cur[k]), num(x.cmp[k])); row = row.concat(dp(x.cur[k], x.cmp[k], k)); });
       return row;
     }));
@@ -1298,7 +1322,7 @@ function saveSettingsUi() {
    ========================================================= */
 var MOCK = (function() {
   var tiers = ['WARSAW', 'LARGE', 'MEDIUM', 'SMALL'];
-  var srcs = { orders: '2024-07-01', promo: null, ads: '2025-04-01', funnel: '2026-01-01', ops: '2024-07-01', menu: null };
+  var srcs = { orders: '2024-07-01', promo: null, ads: '2025-04-01', funnel: '2026-01-01', ops: '2024-07-01', menu: null, customers: '2024-07-01', stores: '2024-07-01' };
   function rnd(seed) { var x = Math.sin(seed) * 10000; return x - Math.floor(x); }
   function days(from, to) { var out = [], d = parseIso(from); while (iso(d) <= to) { out.push(iso(d)); d = addDays(d, 1); } return out; }
   function build(req) {
@@ -1356,6 +1380,14 @@ var MOCK = (function() {
       });
     });
     out.branches = branches;
+    sections.customers = { totals: {}, tiers: {}, daily: {} };
+    sections.stores = { totals: { current: { active_stores: 15, new_stores: 2, churned_stores: 1 }, comparison: { active_stores: 14 } }, tiers: {}, daily: {} };
+    ['current', 'comparison'].forEach(function(p) {
+      var o = sections.orders.totals[p].orders;
+      sections.customers.totals[p] = { customers: o / (p === 'current' ? 2.3 : 2.2), orders: o };
+      sections.customers.tiers[p] = {};
+      tiers.forEach(function(t) { var to = sections.orders.tiers[p][t].orders; sections.customers.tiers[p][t] = { customers: to / 2.2, orders: to }; });
+    });
     Object.keys(sections).forEach(function(k) {
       var av = {};
       ['current', 'comparison'].forEach(function(p) {
@@ -1386,7 +1418,7 @@ var MOCK = (function() {
     getAppInit: function() {
       var s = {};
       Object.keys(srcs).forEach(function(k) { s[k] = { label: k, table: k, reliableFrom: srcs[k], defaultReliableFrom: srcs[k] }; });
-      s.orders.label = 'Orders & customers'; s.promo.label = 'Promotions (Promos OKR tracker)'; s.ads.label = 'Ads (campaign performance)'; s.funnel.label = 'Funnel (Perseus)'; s.ops.label = 'Operations (Northstar)'; s.menu.label = 'Menu (bought products)';
+      s.orders.label = 'Orders & customers'; s.promo.label = 'Promotions (Promos OKR tracker)'; s.ads.label = 'Ads (campaign performance)'; s.funnel.label = 'Funnel (Perseus)'; s.ops.label = 'Operations (Northstar)'; s.menu.label = 'Menu (bought products)'; s.customers.label = 'Customers'; s.stores.label = 'Active stores';
       return { partners: [{ name: 'Pizza Hut', segmentation: 'Key Account', orders90d: 41000, addresses: 120 }, { name: 'KFC', segmentation: 'Key Account', orders90d: 150000, addresses: 300 }], sources: s, eurPln: 4.25, isAdmin: true, tiers: tiers, tierCities: { WARSAW: ['WAW'], LARGE: ['GDN', 'KRA', 'LOD', 'WRO', 'POZ', 'TUN'], MEDIUM: ['KTW', 'QLU', 'OPL'] }, metricReliableFrom: { fImpr: '2026-03-01', fCtr: '2026-03-01' } };
     },
     getDeepDive: build,
